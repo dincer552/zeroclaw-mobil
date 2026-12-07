@@ -1,0 +1,31 @@
+# Gradle / Android
+.gradle/
+**/build/
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+
+# Environment and credentials
+.env
+.env.*
+!.env.example
+secrets/
+credentials/
+**/secrets/**
+**/credentials/**
+*.jks
+*.keystore
+*.pem
+*.p12
+*.pfx
+*.key
+*.ppk
+*-service-account*.json
+*-github-app*.json
