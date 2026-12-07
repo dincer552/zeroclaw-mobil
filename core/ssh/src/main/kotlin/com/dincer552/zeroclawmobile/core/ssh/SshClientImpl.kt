@@ -37,7 +37,7 @@ class SshClientImpl(
 
     override suspend fun connect(
         info: SshConnectionInfo,
-        onUntrustedHostKey: (hostKey: SshHostKey) -> Boolean,
+        onUntrustedHostKey: suspend (hostKey: SshHostKey) -> Boolean,
     ): AppResult<Unit> = withContext(Dispatchers.Default) {
         _connectionState.value = ConnectionState.Connecting
 
