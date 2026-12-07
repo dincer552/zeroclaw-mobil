@@ -15,6 +15,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -79,13 +80,13 @@ fun OnboardingScreen(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
-                        onClick = { /* handled by caller */ },
+                        onClick = { viewModel.confirmHostKey() },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text("Confirm fingerprint")
                     }
                     OutlinedButton(
-                        onClick = { viewModel.clearConnectionState() },
+                        onClick = { viewModel.rejectHostKey() },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Text("Reject")
@@ -198,9 +199,7 @@ fun OnboardingScreen(
                 password = ""
                 if (viewModel.validate()) {
                     coroutineScope.launch {
-                        viewModel.connect(savedPassword) { hostKey ->
-                            true
-                        }
+                        viewModel.connect(savedPassword)
                     }
                 }
             },
