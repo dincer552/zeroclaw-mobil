@@ -64,7 +64,6 @@ class OnboardingViewModel : ViewModel() {
 
     suspend fun connect(
         password: String?,
-        onHostKeyConfirmation: (SshHostKey) -> Boolean,
     ): AppResult<ServerProfile> {
         val state = _uiState.value
         if (!validate()) {
