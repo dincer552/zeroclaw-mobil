@@ -4,7 +4,21 @@
 
 Bu proje yalnızca mevcut ZeroClaw kurulumlarına bağlanan bir chat istemcisi değildir. Uygulamanın temel görevi, kullanıcının kendi VM/VPS makinesine SSH ile bağlanmak, ZeroClaw kurulumunu gerçekleştirmek, kurulum sırasında gereken ayarları mobil arayüzden toplamak ve sistemi çalışır hâle getirmektir.
 
-> Proje şu an plan/dokümantasyon aşamasındadır. Henüz çalışan Android APK veya kurulum motoru yoktur.
+> Android uygulamasının Phase 1 temeli geliştirilmektedir. İlk Compose ekranları yalnızca arayüz ve yerel doğrulama içerir; henüz SSH bağlantısı, ZeroClaw kurulumu veya Gateway istemcisi yoktur.
+
+## Android uygulama temeli
+
+Proje Kotlin, Jetpack Compose ve Material 3 ile modüler bir Android uygulamasına geçmektedir. Welcome, SSH bilgi girişi, kurulum özeti, provider yapılandırma placeholder'ı, chat, sessions/tasks ve server ekranları gezinilebilir; hiçbir sunucu işlemi başarılıymış gibi gösterilmez. SSH ve API anahtarı alanları bu aşamada kalıcı olarak saklanmaz.
+
+Temiz checkout'ta debug APK oluşturmak için:
+
+```powershell
+.\gradlew.bat assembleDebug
+.\gradlew.bat check
+.\gradlew.bat lint
+```
+
+GitHub Actions aynı doğrulamaları GitHub-hosted Android/JDK ortamında çalıştırır ve debug APK'yı artifact olarak saklar. Üretim imzalama ve yayınlama bu aşamanın dışındadır. Modül ve Phase 2 kapsamı için [Phase 1 uygulama notlarına](docs/PHASE_1_IMPLEMENTATION.md) bakın.
 
 ## Ürünün doğru tanımı
 

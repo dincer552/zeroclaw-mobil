@@ -47,6 +47,23 @@ Chat / sessions / live tool events / abort
 
 ## Android layers
 
+### Phase 1 modules
+
+- `app`: Android manifest, app entry point and feature/navigation composition.
+- `core/model`: transport-independent server, SSH auth, fingerprint, preflight, installation, provider, session/chat, task and Gateway types.
+- `core/common`: typed result and SSH input validation.
+- `core/designsystem`: Material 3 light/dark theme and reusable connection/task status UI.
+- `core/navigation`: route and primary navigation definitions.
+- `core/security`: secret-storage contract only; no Keystore implementation yet.
+- `feature/onboarding`: welcome and SSH input UI; local validation only.
+- `feature/setup`: setup steps shown as pending.
+- `feature/configuration`: provider/model/key placeholder UI; no catalogue, persistence or transmission.
+- `feature/chat`: empty chat UI; Gateway, WebSocket and Stop are not connected.
+- `feature/tasks`: empty session state and task status legend.
+- `feature/server`: profile/version/health placeholders; no live server data.
+
+No separate SSH, installer, ZeroClaw network or GitHub modules are created in Phase 1. Their responsibilities below are future boundaries, not implemented services.
+
 - `feature/onboarding`: SSH host, port, username, password/key selection, key import, passphrase and connection profile.
 - `core/ssh`: SSH transport, host-key fingerprint verification/pinning, command execution, SFTP/SCP as needed, local port forwarding and lifecycle.
 - `core/installer`: OS detection, capability checks, preflight report, plan generation, install execution, progress events, backup and rollback.
@@ -57,6 +74,8 @@ Chat / sessions / live tool events / abort
 - `core/security`: Android Keystore-backed encryption for SSH credentials and pairing token.
 
 All network/SSH operations belong in repositories/use-cases, never inside Compose UI functions. Use coroutine cancellation and observable progress state. Do not keep an SSH shell open unnecessarily.
+
+Phase 1 creates the UI/domain foundations only. Future SSH, installer, ZeroClaw Gateway and GitHub functionality must be implemented behind separate repository/use-case boundaries; the current UI must not imply these operations have succeeded. A secure-storage contract exists, but secret persistence is not implemented.
 
 ## SSH onboarding
 

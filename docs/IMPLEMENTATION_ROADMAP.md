@@ -109,21 +109,26 @@ df -h /
 
 - Kotlin + Jetpack Compose + Material 3 projesi.
 - Paket: `com.dincer552.zeroclawmobile` (uygunluğu doğrula).
-- Navigation, ViewModel, repository/use-case sınırları, coroutine/Flow.
-- Basit, küçük ve okunabilir tipografi; DYSSH Zero AI sohbet düzenini başlangıç görsel referansı al.
-- Açık/koyu tema, boş/yükleniyor/hata/bağlantı yok durumları.
-- GitHub Actions: build, lint, unit test.
+- `app`, `core` domain/common/designsystem/navigation/security ve onboarding/setup/configuration/chat/tasks/server feature katmanları.
+- Navigation, ViewModel, coroutine/Flow ve SSH girişi için yerel doğrulama.
+- Basit, küçük ve okunabilir tipografi; DYSSH Zero AI sohbet düzenini başlangıç görsel referansı al, kodunu kopyalama.
+- Açık/koyu tema, boş ve bağlantı yok durumları; ağ/SSH veya sahte başarı yok.
+- GitHub Actions: build, lint, unit test ve debug APK artifact.
 - Secret, PEM, keystore ve local.properties ignore kuralları.
 
-Kabul: Temiz checkout ile debug APK CI üzerinde üretilir; ekranlar sahte başarı göstermeden gezinilebilir.
+Phase 1'de secure storage yalnızca sözleşmedir; gerçek Keystore uygulaması, SSH profili saklama ve bağlantı testi Phase 2'ye aittir.
+
+Kabul: Temiz checkout ile debug APK CI üzerinde üretilir; ekranlar sahte başarı göstermeden gezinilebilir. Gerçek build/CI kanıtı olmadan aşama tamamlandı sayılmaz.
 
 ## Aşama 2 — SSH onboarding ve güvenli bağlantı
 
+- SSH profilini doğrula ve güvenli şekilde kaydet.
 - Host/IP, port, kullanıcı adı, parola veya private key.
 - PEM/OpenSSH key import ve passphrase.
 - Host fingerprint ilk bağlantıda gösterilir, kullanıcı kabul edince pinlenir.
 - Host key değişirse bağlantı engellenir.
 - SSH profilleri Android Keystore destekli şifreli tutulur.
+- SSH bağlantı testi ve lifecycle/cancellation yönetimi.
 - Komut çalıştırma, SFTP ve local port forwarding.
 - Timeout, iptal, yeniden bağlanma ve lifecycle yönetimi.
 - Gizli bilgi hiçbir log/analytics/crash çıktısına yazılmaz.
