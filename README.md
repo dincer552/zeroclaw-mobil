@@ -153,6 +153,13 @@ Alt gezinme sade tutulur: **Chat · Tasks · GitHub · Settings**. Canlı olayla
 
 Bu klasörler uygulama kodu geldikçe oluşturulur; ilk dokümantasyon commit'i boş/işlevsiz placeholder dosyalar üretmez.
 
+## Geliştirme belgeleri
+
+- [Teknik mimari ve güvenlik kararları](docs/ARCHITECTURE.md)
+- [Mevcut GitHub App kurulum rehberi](docs/GITHUB_APP_SETUP.md)
+- [ZeroClaw'a verilecek uygulama geliştirme promptu](docs/ZEROCLAW_IMPLEMENTATION_PROMPT.md)
+- [Kodlama ajanları için repo kuralları](AGENTS.md)
+
 ## Yol haritası
 
 ### Phase 0 — Repo ve sözleşmeler
