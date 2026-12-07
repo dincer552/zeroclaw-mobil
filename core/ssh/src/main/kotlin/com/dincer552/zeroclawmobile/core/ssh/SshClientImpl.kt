@@ -60,14 +60,17 @@ class SshClientImpl(
             val savedKeyId = SecretId("hostkey_${info.host}_${info.port}")
             val savedResult = secretStore.get(savedKeyId)
 
-            val isTrusted = when {
-                savedResult is AppResult.Success && savedResult.value != null -> {
-                    val savedFingerprint = String(savedResult.value, Charsets.UTF_8)
-                    fingerprint == savedFingerprint
-                }
-                else -> false
+            val savedFingerprint = (savedResult as? AppResult.Success)?.value
+                ?.let { String(it, Charsets.UTF_8) }
+
+            if (savedFingerprint != null && fingerprint != savedFingerprint) {
+                val mismatch = SshException.HostKeyMismatch(savedFingerprint, fingerprint)
+                _connectionState.value = ConnectionState.Failed(mismatch)
+                sshClient.disconnect()
+                return@withContext AppResult.Failure(AppError.Unexpected(mismatch))
             }
 
+            val isTrusted = savedFingerprint == fingerprint
             if (!isTrusted) {
                 val userApproved = onUntrustedHostKey(observedHostKey)
                 if (!userApproved) {
