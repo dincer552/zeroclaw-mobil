@@ -5,8 +5,8 @@ import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKeys
-import com.dincer552.zeroclawmobile.common.AppResult
-import com.dincer552.zeroclawmobile.common.AppError
+import com.dincer552.zeroclawmobile.core.common.AppResult
+import com.dincer552.zeroclawmobile.core.common.AppError
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import java.security.KeyStore
