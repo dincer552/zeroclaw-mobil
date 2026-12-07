@@ -46,7 +46,7 @@ interface SshClient {
      */
     suspend fun connect(
         info: SshConnectionInfo,
-        onUntrustedHostKey: (hostKey: SshHostKey) -> Boolean,
+        onUntrustedHostKey: suspend (hostKey: SshHostKey) -> Boolean,
     ): AppResult<Unit>
 
     /**
