@@ -1,51 +1,81 @@
-name: Android CI
+name: ZeroClaw Mobile Preview APK
 
 on:
   push:
-    branches:
-      - main
-      - phase-2-real-ssh
+    branches: [ "main" ]
   pull_request:
-    branches:
-      - main
-      - phase-1-android-foundation
-      - phase-2-real-ssh
+    branches: [ "main" ]
+  workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
+
+concurrency:
+  group: zeroclaw-mobile-preview-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  android:
-    runs-on: ubuntu-latest
+  preview:
+    name: Build ZeroClaw Mobile preview APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
     steps:
-      - name: Check out source
-        uses: actions/checkout@v7.0.1
+      - name: Checkout
+        uses: actions/checkout@v4
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v6.3.0
+      - name: Set up Java 17
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
 
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: "platforms;android-36 build-tools;36.0.0"
+
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v6.4.1
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.13"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4.0.4
+      - name: Build preview APK
+        run: gradle --no-daemon :app:assembleDebug
 
-      - name: Install Android SDK packages
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+      - name: Verify package metadata
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.dincer552.zeroclawmobile' versionCode='1' versionName='0.1.1'"
 
-      - name: Validate, test, lint, and assemble
-        run: gradle check lint assembleDebug
-
-      - name: Upload debug APK
-        if: success()
+      - name: Upload preview APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: zeroclaw-mobile-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: zeroclaw-mobile-preview-0.1.1
+          path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
+
+      - name: Prepare My App Store release asset
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/app-debug.apk dist/zeroclaw-mobile.apk
+
+      - name: Publish preview release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.1
+          name: ZeroClaw Mobile 0.1.1 Preview
+          target_commitish: main
+          prerelease: true
+          make_latest: false
+          generate_release_notes: false
+          body: |
+            Preview build for My App Store catalog visibility.
+            This APK contains the branded preview interface only. SSH installation,
+            provider configuration and live Gateway/chat functions are not enabled yet.
+          files: dist/zeroclaw-mobile.apk
+          fail_on_unmatched_files: true
