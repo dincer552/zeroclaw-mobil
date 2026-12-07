@@ -1,7 +1,7 @@
 package com.dincer552.zeroclawmobile.core.ssh
 
-import com.dincer552.zeroclawmobile.common.AppResult
-import com.dincer552.zeroclawmobile.common.AppError
+import com.dincer552.zeroclawmobile.core.common.AppResult
+import com.dincer552.zeroclawmobile.core.common.AppError
 import com.dincer552.zeroclawmobile.core.security.SecretStore
 import com.dincer552.zeroclawmobile.core.security.SecretId
 import net.schmizz.sshj.SSHClient
