@@ -44,6 +44,67 @@ Amaç: Kodlamadan önce DYSSH'deki gerçek çalışan akışları tespit etmek.
 
 Kabul: Önemli her entegrasyon için kaynak dosya, davranış, taşınabilirlik ve test notu vardır. Varsayılan veya tahmini API kullanılmaz.
 
+
+## Aşama 0.5 — Yerel test ortamı: Windows + WSL Ubuntu 24.04
+
+Kullanıcının hazırladığı temiz Ubuntu-24.04 WSL dağıtımı ilk geliştirme ve hızlı installer denemeleri için kullanılacak. WSL2, Linux sanal makine ortamı sağlar ancak Windows host kaynaklarını ve çekirdeğini paylaşır; bağımsız bulut VM değildir. Bu nedenle ilk test ortamıdır, son kabul ortamının yerine geçmez.
+
+### Şu an gözlenen kaynaklar
+
+Paylaşılan terminal çıktısına göre .wslconfig düzeltmesinden sonra:
+- Dağıtım: Ubuntu-24.04
+- Görünen RAM: yaklaşık 1.9 GiB
+- Swap: 1.0 GiB
+- CPU: 1 vCPU (nproc çıktısı)
+- Önceki oturumda yaklaşık 3.8 GiB RAM ve 8 CPU görünüyordu.
+- İlk açılışta .wslconfig parse uyarısı vardı; dosya düzenlenip wsl --shutdown çalıştırıldıktan sonra uyarı kayboldu.
+
+Bu çıktılar WSL2 sürümünü veya systemd durumunu tek başına kanıtlamaz. Önce doğrula.
+
+Windows PowerShell:
+```powershell
+wsl --version
+wsl -l -v
+Get-Content "$env:USERPROFILE\.wslconfig"
+```
+
+Ubuntu:
+```bash
+uname -a
+cat /etc/os-release
+free -h
+nproc
+systemctl is-system-running
+ps -p 1 -o comm=
+df -h /
+```
+
+- wsl -l -v çıktısında Ubuntu-24.04 için VERSION 2 doğrulanmalı.
+- PID 1 ve systemctl ile systemd durumu belirlenmeli.
+- systemd gerekiyorsa ve kapalıysa /etc/wsl.conf dosyasına [boot] ve systemd=true eklenmeli; ardından Windows tarafında wsl --shutdown çalıştırılmalı.
+- 1 CPU ve 1.9 GiB RAM küçük testler için yeterli olabilir; eşzamanlı Android build ve agent çalıştırma ağır olabilir. Windows host RAM miktarı bilinmeden .wslconfig için daha yüksek kesin limit belirlenmemeli.
+
+### WSL üzerinde yapılacak testler
+
+1. Temiz checkout ve Linux preflight komutları.
+2. OS, architecture, sudo, disk, RAM, package manager ve network tespiti.
+3. Installer'ın salt-okunur modda rapor üretmesi.
+4. ZeroClaw kurulum komutları ve bağımlılıklarının keşfi.
+5. systemd unit, servis start/stop/status ve config doğrulaması; yalnızca systemd düzgün çalışıyorsa.
+6. SSH server kurulumu ve Windows/Android cihazdan erişilebilirlik testi.
+7. SSH local port forwarding ve Gateway WebSocket bağlantısı.
+8. Hatalı config, yarıda kesilme, idempotency ve rollback senaryoları.
+
+### WSL sınırları
+
+- WSL'de başarılı kurulum, gerçek Ubuntu VM/VPS üzerinde başarılı kurulum garantisi değildir.
+- WSL ağ/NAT, systemd, servis açılışı ve reboot davranışları gerçek VPS'den farklı olabilir.
+- Windows host'tan WSL SSH erişimi ayrıca doğrulanmalı; localhost/port forwarding varsayılmamalı.
+- WSL, internet üzerinden erişilen SSH senaryosunun son testi değildir.
+- Son installer kabulü bağımsız, disposable Ubuntu VM üzerinde yapılmalıdır.
+
+**Kabul:** WSL sürümü, systemd durumu, kaynak limitleri ve SSH erişim yolu kayıt altına alınmış; preflight ve temel installer testleri tekrarlanabilir biçimde çalışmıştır.
+
 ## Aşama 1 — Android proje temeli ve tasarım sistemi
 
 - Kotlin + Jetpack Compose + Material 3 projesi.
@@ -191,6 +252,7 @@ docs/
 
 - Küçük feature branch'leri ve PR'lar; her aşama CI yeşil olmadan ana dala alınmaz.
 - Kullanıcının production VM'sinde yıkıcı test yapılmaz.
+- WSL ilk geliştirme/test ortamıdır; son installer kabulü bağımsız disposable Ubuntu VM üzerinde yapılır.
 - Gerçek test edilmeyen özellik tamamlandı diye raporlanmaz.
 - App private key, SSH credential, provider key ve signing key asla Git'e/APK'ya/loga yazılmaz.
 - Her milestone raporunda dosyalar, commit, PR, test, CI run, APK ve cihaz testi ayrı ayrı belirtilir.
