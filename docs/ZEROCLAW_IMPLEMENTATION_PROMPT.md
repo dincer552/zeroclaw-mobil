@@ -1,187 +1,190 @@
-# ZeroClaw Mobile — Implementation Master Prompt
+# ZeroClaw Mobile — SSH Installation and Configuration Master Prompt
 
-Use this prompt with the coding agent that has access to the user's Azure VM and GitHub account. The target repository is https://github.com/dincer552/zeroclaw-mobil.
+Target repository: https://github.com/dincer552/zeroclaw-mobil
 
-## Mission
+## Core mission — follow this product definition exactly
 
-Build ZeroClaw Mobile: a dedicated Android application for controlling the user's existing ZeroClaw agent, with secure SSH/Cloudflare connection onboarding and GitHub App integration. The repository currently starts from a documentation-only foundation. Implement a working product in small, verifiable milestones.
+Build an Android application that installs and configures ZeroClaw on the user's own virtual server (VM/VPS) through SSH. The user downloads and installs the APK, opens it, enters SSH details, and the app performs a guided installation on that remote machine. After installation, the app asks for ZeroClaw's required setup values through native screens (provider, model, API key and other settings actually required by the installed ZeroClaw version), writes the configuration securely on the VM, starts the service and connects the user to their agent.
 
-Read these repository documents before changing code:
-- README.md
-- docs/ARCHITECTURE.md
+The app is NOT simply a chat client for a ZeroClaw instance that already exists. Remote installation and in-app configuration are the core product.
 
-## Product boundaries — non-negotiable
+Read README.md, docs/ARCHITECTURE.md and this prompt before coding.
 
-This is a separate product from DYSSH. It is not a DYSSH rebrand and must not inherit unrelated DYSSH features.
+## User journey
 
-INCLUDE: ZeroClaw agent chat, persistent sessions/history, live activity/tool events, approval prompts, a real Stop button, connection profiles, SSH and Cloudflare Tunnel transports, pairing, GitHub App repository/Actions/PR/release workflows, and an optional safe remote setup wizard.
+1. User installs APK and opens it for the first time.
+2. A setup wizard starts automatically.
+3. User enters VM/VPS SSH hostname/IP, port, Linux username and chooses password or private-key authentication. Optional key passphrase is supported.
+4. App connects over SSH, displays and pins the server host-key fingerprint, and tests authentication.
+5. App performs read-only preflight: OS, architecture, sudo access, disk/RAM, package manager, network/download access, existing ZeroClaw version/service/config and port conflicts.
+6. App displays a clear install plan, exact changes, paths, commands and service impact. User explicitly approves.
+7. App backs up relevant files and installs ZeroClaw from the official/trusted upstream method for that OS/architecture. The install is idempotent and produces visible progress.
+8. After installation, the app opens its ZeroClaw configuration wizard. It discovers the installed version's supported providers, models and config schema. User enters provider/model, API endpoint if needed, API key and other required options through the app UI.
+9. App sends the config securely over SSH, validates it on the VM, backs up old config, writes atomically with restrictive permissions, restarts ZeroClaw and verifies health/provider connectivity.
+10. App pairs with Gateway, creates an SSH local port-forward to the loopback Gateway and opens the chat.
+11. User can chat, see sessions/history and live tool activity, approve tools when supported, and stop a running turn using the actual Gateway abort mechanism.
+12. Settings allow reconnect, reconfigure provider/model, repair, upgrade, uninstall only app-managed components and disconnect.
 
-EXCLUDE: Azure VM cost, CPU/RAM/disk charts, VM resource administration, a general-purpose terminal, Hattrick features, TV remote, My App Store and unrelated system-management screens.
+## Product boundaries
 
-Use a native Android implementation with Kotlin and Jetpack Compose. Suggested application ID: com.dincer552.zeroclawmobile. Minimum SDK API 26 is the starting assumption; verify dependency compatibility in CI. Use a compact, polished dark UI, accessible typography and simple bottom navigation: Chat, Tasks, GitHub, Settings.
+IN SCOPE:
+- SSH onboarding and connection profiles.
+- SSH host-key verification/pinning.
+- Remote OS/architecture/sudo/disk preflight.
+- Safe ZeroClaw install, update/repair, service setup and rollback.
+- In-app provider/model/API credential configuration based on the installed ZeroClaw version.
+- Secure config write/validation and service restart.
+- Gateway pairing and SSH port-forward.
+- Agent chat, sessions, live events, approvals and real Stop.
+- Server installation/health status.
 
-## Critical security requirements
+NOT THE CORE PRODUCT:
+- GitHub App integration, repo browser, Actions dashboard, PR management. Do not implement these before the SSH installer/configuration/chat vertical slice works. A GitHub integration may be considered later as an optional feature.
+- VM provisioning, cloud billing or Azure resource management. The user supplies the VM.
+- General-purpose terminal UI, VM CPU/RAM dashboards, TV remote, Hattrick or DYSSH feature cloning.
+- Public exposure of the ZeroClaw Gateway.
 
-1. Never put GitHub App private keys, GitHub App client secrets, installation access tokens, SSH private keys, VM passwords, pairing codes or long-lived gateway tokens in source control, APK resources, build arguments, CI logs, analytics or crash reports.
-2. The existing GitHub App must be used if its configuration is already available and installed on the target repositories. Do not create a new GitHub App automatically. Inspect its actual permissions and installation scope without printing secret values.
-3. GitHub App JWT signing and installation-token exchange must happen on the trusted VM backend only. Store the PEM private key in an existing secure secret location if one is already configured; otherwise propose a root/owner-controlled file with restrictive permissions (0600) and a dedicated service account. Never read the PEM into chat output or logs.
-4. Android must call a narrow Mobile Control API. The backend must retain installation tokens server-side and must not return them to Android. Use a separate device-bound credential for the mobile API.
-5. Do not expose ZeroClaw's Gateway port publicly. Prefer the existing Cloudflare Tunnel hostname with TLS/WSS and the owner's existing Access policy. For direct SSH mode, verify host-key fingerprint and create local port forwards to loopback-only services.
-6. Do not silently modify the current ZeroClaw installation, agent/provider/model configuration, gateway bind address, systemd service, Cloudflare tunnel, firewall, SSH configuration or signing identity.
-7. Every remote change requires read-only preflight, an explicit plan, backup, user approval, idempotent application, post-change verification and a rollback procedure.
-8. Never claim that a feature works merely because it compiles. Add tests and report what was actually verified.
+## Technical direction
 
-## Existing environment and disk constraints
+- Native Android, Kotlin, Jetpack Compose, Material 3.
+- Separate package identity: com.dincer552.zeroclawmobile (verify availability).
+- Android API 26 is a starting minimum; verify dependency compatibility.
+- SSH library must support the required Android API levels, modern algorithms, host-key verification, SFTP and local port forwarding.
+- Coroutines/Flow and ViewModels for progress/state. No network or SSH operations inside Composables.
+- Android Keystore-backed encrypted persistence for SSH credentials, pinned host keys and Gateway pairing token.
+- ZeroClaw integration must be version-aware. Discover installed version and official config schema; do not guess provider names, model lists, config keys or CLI flags.
+- Build Android APK on GitHub Actions hosted runners. Do not install Android Studio/SDK/NDK on the user's VM.
 
-The user has an existing Azure Ubuntu VM that already runs ZeroClaw and Cloudflare Tunnel. The VM has limited free disk space. Do not install Android Studio, Android SDK, NDK or a full Android build environment on the VM. Build Android APKs on GitHub Actions hosted runners.
+## Security requirements
 
-Use the existing VM only for repository work, lightweight backend/control-plane deployment and read-only discovery unless the owner explicitly approves more. Avoid large temporary archives and unnecessary local clones. Check available disk before any download.
+- SSH host-key fingerprint must be shown on first connect and explicitly accepted. Unexpected host-key changes block connection.
+- Do not store passwords, SSH private keys, passphrases or Gateway tokens in plain preferences/files.
+- Never log SSH credentials, provider API keys, pairing codes, bearer tokens or secret-bearing command output.
+- Never place provider API keys in command-line arguments, shell history, APK resources, Git, CI logs, analytics or crash reports.
+- Prefer SFTP upload to a protected temporary config file or stdin-based secret transfer. Use atomic rename, restrictive file permissions and correct service ownership.
+- Use strict command templates/allowlists; never interpolate arbitrary user text into shell commands. Validate paths, package names, refs and configuration fields.
+- Gateway binds to loopback by default. Connect through SSH local port forwarding. Do not open firewall ports or expose Gateway publicly.
+- Do not change existing files/services without a displayed plan, explicit approval and backup.
+- Existing healthy ZeroClaw installations must be detected and adopted; never overwrite automatically.
+- Rollback must preserve pre-existing data and must not delete a healthy pre-existing deployment.
 
-The user has an existing GitHub account/repository integration and an existing GitHub App. Verify what is accessible and what permissions are actually granted. Do not assume a GitHub 403 means that no GitHub credentials exist; inspect the authenticated username, repository permission and Actions log permission separately. Never print tokens.
+## Phase 0 — audit upstream and repo
 
-## Phase 0 — repository and environment audit
+1. Inspect the repository and its commit history.
+2. Read official ZeroClaw installation instructions for supported Linux distributions and architectures.
+3. Inspect official configuration reference/schema and provider/model configuration.
+4. Inspect Gateway pairing, REST, WebSocket, session and abort protocol.
+5. Confirm current official release/checksum verification approach.
+6. Record source links and supported version range in docs/ZEROCLAW_COMPATIBILITY.md.
+7. Review DYSSH source only for SSH/gateway protocol lessons; do not copy DYSSH product UI or unrelated features.
+8. Do not touch the user's production VM during research. Use a disposable test VM for installer development.
 
-1. Inspect the current repository tree, branch, README and commit history.
-2. Inspect current DYSSH source only as a protocol reference, especially:
-   - src/main/java/com/dincer552/dyssh/ZeroClawGatewayClient.kt
-   - src/main/java/com/dincer552/dyssh/AiAgentController.kt
-3. Do not copy DYSSH screens, package identity, signing material or unrelated modules.
-4. Inspect the target VM read-only: ZeroClaw executable/version, service unit, gateway listen address and port, existing public hostname/tunnel route, current ZeroClaw config path and existing broker/bridge processes.
-5. Check GitHub CLI authentication on the VM with `gh auth status`, repository read/write permission, Actions run/log read permission and workflow rerun permission. Do not reveal token values.
-6. Inspect the existing GitHub App configuration securely: verify app identity, installation, repositories and permissions without outputting PEM/private-key contents.
-7. Record findings in docs/ENVIRONMENT_AUDIT.md with secrets redacted. Do not change production configuration in this phase.
+## Phase 1 — Android foundation
 
-## Phase 1 — Android project foundation
+- Create Gradle/Kotlin/Compose project, navigation, theme, DI, version catalog and test structure.
+- Build screens: Welcome, SSH connection, host-key confirmation, preflight, install plan, installation progress, provider/model setup, validation, success, Chat, Sessions, Server Settings.
+- Implement connection profile/domain models and repository interfaces.
+- Implement Keystore-backed credential storage abstraction.
+- Add GitHub Actions hosted-runner workflow for build, lint and unit tests.
+- Add .gitignore protections for local.properties, .env, PEM, SSH keys, JKS and secrets.
+- UI must have honest loading/error/success states; do not display fake installation success.
 
-Create a maintainable Gradle project:
-- Kotlin + Jetpack Compose + Material 3.
-- Clear package namespace com.dincer552.zeroclawmobile.
-- Version catalog, dependency locking/verification where practical.
-- Navigation, theme, light/dark handling and responsive phone layout.
-- Modules/packages matching docs/ARCHITECTURE.md boundaries.
-- Repository interfaces and fake/test implementations so UI can be tested without the production VM.
-- StateFlow/ViewModel state; do not call network clients directly from Composables.
-- Build, lint and unit-test GitHub Actions workflow using hosted runners.
-- .gitignore must protect local.properties, .env, PEM, SSH keys, JKS, signing files, tokens and build outputs.
+## Phase 2 — SSH connection
 
-Do not create fake screens that imply an actual connection. Mark not-yet-implemented functions clearly as disabled/coming later.
+- Implement password and private-key authentication.
+- Implement SSH host-key fingerprint display and pinning.
+- Implement connection test, command execution, SFTP and local port forwarding.
+- Handle timeouts, interrupted connection, reconnect and cancellation.
+- Keep secrets out of logs and command strings.
+- Unit-test host-key mismatch, auth failures, reconnect and resource cleanup.
 
-## Phase 2 — secure connection onboarding
+## Phase 3 — Installer and preflight
 
-Implement connection profiles and first-run wizard:
-- Mode A: Cloudflare Tunnel hostname using HTTPS/WSS; preserve existing Cloudflare Access login/authorization.
-- Mode B: direct SSH to host/port/user with password or imported SSH key; use Android Keystore-backed encrypted persistence and SSH host-key pinning.
-- For SSH mode, create a local port-forward to the existing loopback Gateway and Mobile Control API only.
-- Add Test Connection and actionable errors.
-- Detect whether a profile has a valid pairing token. Never request a new pairing code on every app launch.
-- Handle offline, tunnel authentication required, host-key mismatch, invalid credentials, timeout and unsupported server version.
+- Implement read-only preflight first.
+- Support a clearly documented initial Linux distribution/architecture matrix; do not claim universal Linux support.
+- Detect existing ZeroClaw before installing.
+- Build a structured plan with commands, packages, files, permissions and services.
+- Require explicit user approval before any mutation.
+- Backup affected files and preserve existing configuration.
+- Use official/trusted upstream install procedure with checksum/signature verification where upstream supports it.
+- Implement idempotent install, progress events, verification and rollback.
+- Avoid unnecessary dependencies and large temporary files on small VMs.
+- Do not install Android build tooling on the VM.
 
-## Phase 3 — ZeroClaw discovery and pairing
+## Phase 4 — in-app ZeroClaw configuration
 
-Discover capabilities at runtime. Query health and the installed Gateway's OpenAPI/documentation endpoint if available. Do not hardcode the user's current VM version as the only supported version.
+This is a core milestone, not a later optional feature.
 
-Pairing workflow:
-1. Over the already-authenticated SSH channel, execute the verified pairing command: `zeroclaw gateway get-paircode --new --json` (or the actual supported path returned by the installed binary).
-2. Parse pairing_code without logging or displaying it in diagnostics.
-3. Exchange it with POST /pair using the X-Pairing-Code header over the selected protected HTTPS/WSS/SSH-forwarded transport.
-4. Require paired=true and persisted=true before saving the returned token.
-5. Store the bearer token with Android Keystore-backed encryption; add device revocation/forget-device flow.
+- Discover the installed ZeroClaw version and configuration schema.
+- Load supported provider/model choices from authoritative version-matched metadata. If no reliable dynamic model catalogue exists, present validated provider choices and allow model entry as documented by upstream.
+- Ask only for settings required or supported by that version.
+- Mask API key inputs and never echo secret values.
+- Validate required values before submission.
+- Transfer secrets over the authenticated SSH channel without command-line arguments or shell history.
+- Back up current config; write a new config atomically with restrictive permissions.
+- Run the official config validation command/schema check if available.
+- Restart only after successful validation.
+- Verify service health and provider connectivity when supported.
+- Provide edit/reconfigure flow later without reinstalling ZeroClaw.
 
-Gateway compatibility:
-- Use the stable /ws/chat WebSocket route with a stable session_id and configured agent alias.
-- Negotiate the `zeroclaw.v1` subprotocol.
-- Current upstream browser client carries bearer authentication as the `bearer.<token>` WebSocket subprotocol. The server may also accept Authorization: Bearer during WebSocket handshake. Test against the target installed version and select a supported secure mode; never put the bearer token into the URL query string.
-- Use authenticated REST endpoints for session listing/history and POST /api/sessions/{id}/abort where supported.
-- Prefer /api/openapi.json or discovered server schema for endpoint compatibility. Add a version/capability adapter rather than scattering version checks across UI code.
+## Phase 5 — Gateway and agent UX
 
-## Phase 4 — Agent Chat and task control
+- Pair using the installed version's official pairing procedure.
+- Keep Gateway bound to loopback and use SSH local port-forward.
+- Implement REST session/history and WebSocket streaming with version-aware protocol adapter.
+- Display messages and tool activity in a readable compact timeline.
+- Handle approval request events if supported by the installed version.
+- Stop must call the actual abort endpoint and show confirmed result.
+- Prevent stale WebSocket frames from updating another selected session.
+- Support app background/foreground and SSH tunnel reconnect.
+- Store pairing token encrypted with Keystore.
 
-Implement the first complete vertical slice:
-1. List sessions and select/create a stable session ID.
-2. Load the selected session's history.
-3. Connect one WebSocket per active selected session and agent alias.
-4. Send a message and stream response chunks.
-5. Render thinking, tool-call start/result, approval request, completion and error activity as compact entries in the same conversation.
-6. Provide Stop while a turn is active. Stop must call the real authenticated abort endpoint for that session. Show stopping, stopped, no-active-response and failure states accurately.
-7. Prevent stale frames and callbacks from an old session from mutating the newly selected session. On switching, close old socket and invalidate connection generation IDs.
-8. Implement reconnect with bounded exponential backoff, jitter, heartbeat and foreground/background lifecycle handling.
-9. Restore chat history after app restart.
-10. Tool arguments/output are untrusted text: escape/render as plain text, never as HTML or executable markup.
+## Phase 6 — test matrix
 
-Add unit and integration tests for session switching, stale frame rejection, chunk aggregation, reconnect, abort success/failure and history restoration.
+Use a disposable Linux VM; never test destructive installation paths on the user's production VM.
 
-## Phase 5 — GitHub App Mobile Control API
+Test:
+- clean Ubuntu VM install
+- supported alternate architecture
+- no sudo
+- insufficient disk
+- package download failure
+- SSH interrupted mid-install
+- host-key changed
+- existing healthy ZeroClaw detection/adoption
+- malformed provider configuration
+- invalid API key
+- service startup failure
+- backup and rollback
+- idempotent second install
+- provider reconfiguration without reinstall
+- SSH tunnel reconnect
+- chat history, streaming and abort
+- Android lifecycle and real device behavior
 
-Implement the smallest practical backend service on the VM (choose a lightweight, well-maintained stack and explain the choice). Bind it to loopback. Expose it only through the existing Cloudflare Tunnel or SSH local-forward.
+## GitHub workflow and delivery
 
-Backend responsibilities:
-- Load existing GitHub App ID, private key and installation metadata securely.
-- Generate App JWT server-side.
-- Exchange App JWT for installation access tokens with the least repository scope needed.
-- Keep installation access tokens in short-lived server memory/cache only; never return them to Android.
-- Report App identity, installation readiness, installed repo names and effective permission set, never secrets.
-- Restrict requests to the installation's accessible repositories and an explicit allowlist.
-- Provide safe APIs for repository metadata/tree/file reads, prepared diffs, approved commits, PR operations, Actions runs/jobs/logs, release list and optional release publishing.
-- Redact credentials and sensitive log values.
-- Audit writes with device ID, repo, ref, operation, timestamp, approval and outcome.
-- Use idempotency keys for commit/rerun/release requests and protect against duplicate submission.
+- Work in small logical commits on feature branches and open PRs; no force push.
+- Build/test APK on GitHub Actions hosted runners, not on the VM.
+- Inspect Actions logs directly through authenticated GitHub CLI/API when possible.
+- Never claim success from a queued workflow; verify completed conclusion, artifact and signature.
+- Use a separate signing identity for this app; never reuse DYSSH signing keys.
+- Do not claim device-tested unless installed and tested on an actual Android device/emulator.
+- Keep README, architecture and compatibility docs synchronized.
+- GitHub App functionality is not an MVP blocker and must not distract from SSH install/configure.
 
-Initial App permissions should be minimal: Metadata read, Contents read/write, Actions read, Pull requests read/write if used, Checks read if needed. Ask for Actions write only if the owner enables workflow reruns. Verify the existing App's actual permission set before changing anything.
+## Required milestone report
 
-Android GitHub UX:
-- Show the repositories installed for the App; never let the client request arbitrary repositories.
-- Show branch and file browsing, code read, diff preview and change summary.
-- Commit/push, PR mutations, workflow rerun and release publication require a clear confirmation step.
-- Show Actions jobs and redacted logs with search/copy.
-- If permissions are missing, show the exact missing permission and stop safely; do not request a PAT fallback by default.
+For every milestone report:
+- implemented files/features
+- branch, commit SHA and PR
+- exact tests executed and results
+- GitHub Actions run and final status
+- supported OS/architecture and ZeroClaw versions
+- what was changed on any VM (paths/services), whether it was a disposable or production VM, and rollback
+- any user input/permission still needed (names only, never secret values)
+- whether APK was installed and tested on a real device
 
-## Phase 6 — safe remote setup and installer
+## MVP is complete only when
 
-Only after the read-only discovery and main chat path work, implement optional setup:
-- Preflight and dry-run by default.
-- Discover existing ZeroClaw service, config, tunnel, gateway and installed version.
-- If ZeroClaw is absent, show the install plan and wait for owner approval.
-- If ZeroClaw exists, integrate without overwriting it.
-- Back up before changing files.
-- Use a dedicated unprivileged service account for Mobile Control API when practical.
-- Use systemd with hardened settings, restrictive environment/secret files, loopback bind and clear restart/rollback instructions.
-- Do not create new Cloudflare tunnels or change DNS/firewall without explicit approval.
-- Add a command to uninstall only the Mobile Control API, leaving ZeroClaw and Cloudflare untouched.
-
-## CI, release and quality gate
-
-1. GitHub Actions hosted runners must run Gradle unit tests, Android lint, debug APK build, release APK build validation and package metadata checks.
-2. Do not install Android SDK/NDK on the Azure VM.
-3. Do not reuse DYSSH package ID, keystore, signing certificate, JKS or signer profile. This is a separate app identity.
-4. Use a separately provisioned signing identity for ZeroClaw Mobile only after the app owner approves the release configuration. Keep private signing keys out of GitHub.
-5. Publish only after build, tests, signing and signature verification succeed.
-6. Do not call a build 'device-tested' unless it was installed and exercised on a real Android device or an available emulator.
-7. Maintain a release checklist and attach the APK, checksums and changelog.
-
-## Work style and GitHub operations
-
-- Do actual implementation; do not return only recommendations.
-- Work in small logical commits on a feature branch and open a pull request for review. Do not force-push or rewrite history.
-- Before editing, inspect current files and preserve existing work.
-- After each milestone, run relevant tests, commit, push and monitor GitHub Actions using `gh`.
-- You have GitHub access through the VM: use `gh run view <id> --log` to inspect failures directly. Do not ask the owner to copy logs if your authenticated CLI/API can read them.
-- If GitHub permissions truly block an operation, identify the exact missing permission (Contents, Actions, Pull requests, etc.) and continue with work that does not require it.
-- Never report success based only on an initiated workflow. Verify completed status, test results, APK artifact, signing verification and release URL.
-- Do not add unrelated dependencies or a full backend framework for one endpoint.
-- Keep docs accurate as implementation changes; update README, ARCHITECTURE and this prompt's checklist when decisions change.
-
-## Required final report for each milestone
-
-Report:
-- What was implemented and what remains.
-- Branch, commit SHA and PR URL.
-- Files added/changed.
-- Tests actually executed and exact outcomes.
-- GitHub Actions run URL and final conclusion.
-- Any secrets/permissions still required, by name only (never values).
-- Whether the Azure VM was changed; list each changed path/service and rollback method.
-- Whether a real Android install/device test was performed.
-
-## Definition of MVP complete
-
-MVP is complete only when a fresh Android install can securely connect using both supported connection modes, pair with the existing ZeroClaw without replacing it, chat and restore history, show live tool activity, cancel a running turn through the real abort endpoint, list the installed GitHub App repositories, read a GitHub Actions failure log, and safely perform an explicitly approved repository write. CI must be green, the APK must be correctly signed with its own app identity, and physical-device tests must be documented.
+A new user can install the APK, enter SSH details, verify the host key, pass preflight, approve a plan, install ZeroClaw on their own VM, configure provider/model/API key entirely through the app UI, verify the service, connect through an SSH tunnel without public Gateway exposure, chat with the agent, restore session history and stop an active run. The process must be tested on disposable Linux VM(s), Android CI must be green, and a signed APK must be verified.
