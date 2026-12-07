@@ -206,6 +206,9 @@ docs/                       # Mimari ve güvenlik belgeleri
 - [Teknik mimari](docs/ARCHITECTURE.md)
 - [Kurulum ve yapılandırma güvenliği](docs/INSTALLER_AND_CONFIGURATION.md)
 - [ZeroClaw uygulama geliştirme promptu](docs/ZEROCLAW_IMPLEMENTATION_PROMPT.md)
+- [DYSSH kaynak kodu denetimi ve yeniden kullanım planı](docs/DYSSH_REUSE_AUDIT.md)
+- [ZeroClaw uyumluluk sözleşmesi](docs/ZEROCLAW_COMPATIBILITY.md)
+- [Uygulama yol haritası](docs/IMPLEMENTATION_ROADMAP.md)
 - [Kodlama ajanı kuralları](AGENTS.md)
 
 ## Kaynaklar
