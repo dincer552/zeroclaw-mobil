@@ -13,6 +13,7 @@ import com.dincer552.zeroclawmobile.core.ssh.SshClient
 import com.dincer552.zeroclawmobile.core.ssh.SshConnectionInfo
 import com.dincer552.zeroclawmobile.core.ssh.SshCredentials
 import com.dincer552.zeroclawmobile.core.ssh.SshHostKey
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -38,6 +39,7 @@ sealed class ConnectionViewState {
 }
 
 class OnboardingViewModel : ViewModel() {
+    private var hostKeyDecision: CompletableDeferred<Boolean>? = null
     private val sshClient: SshClient = SshAppContainer.sshClient
     private val secretStore = SshAppContainer.secretStore
 
@@ -92,8 +94,15 @@ class OnboardingViewModel : ViewModel() {
         _uiState.update { it.copy(connectionState = ConnectionViewState.Connecting) }
 
         val result = sshClient.connect(info) { hostKey ->
-            _uiState.update { it.copy(connectionState = ConnectionViewState.AwaitingHostKeyConfirmation(hostKey)) }
-            onHostKeyConfirmation(hostKey)
+            val decision = CompletableDeferred<Boolean>()
+            hostKeyDecision = decision
+            _uiState.update {
+                it.copy(
+                    connectionState = ConnectionViewState.AwaitingHostKeyConfirmation(hostKey),
+                    pendingHostKey = hostKey,
+                )
+            }
+            decision.await()
         }
 
         return when (result) {
@@ -143,7 +152,18 @@ class OnboardingViewModel : ViewModel() {
         }
     }
 
-    fun clearConnectionState() {
+    fun confirmHostKey() {
+        hostKeyDecision?.complete(true)
+        hostKeyDecision = null
+    }
+
+    fun rejectHostKey() {
+        hostKeyDecision?.complete(false)
+        hostKeyDecision = null
         _uiState.update { it.copy(connectionState = ConnectionViewState.Idle, pendingHostKey = null) }
+    }
+
+    fun clearConnectionState() {
+        rejectHostKey()
     }
 }
