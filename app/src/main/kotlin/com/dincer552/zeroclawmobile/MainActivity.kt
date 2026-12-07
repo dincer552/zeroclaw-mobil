@@ -42,6 +42,7 @@ class MainActivity : ComponentActivity() {
     @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.dincer552.zeroclawmobile.core.ssh.SshAppContainer.initialize(this.applicationContext)
         setContent {
             ZeroClawTheme {
                 val navController = rememberNavController()

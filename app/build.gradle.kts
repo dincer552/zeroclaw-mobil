@@ -44,12 +44,17 @@ dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:navigation"))
     implementation(project(":core:security"))
+    implementation(project(":core:ssh"))
     implementation(project(":feature:onboarding"))
     implementation(project(":feature:setup"))
     implementation(project(":feature:configuration"))
     implementation(project(":feature:chat"))
     implementation(project(":feature:tasks"))
     implementation(project(":feature:server"))
+
+    implementation(libs.sshj)
+    implementation(libs.bouncycastle)
+    implementation(libs.slf4j)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)
