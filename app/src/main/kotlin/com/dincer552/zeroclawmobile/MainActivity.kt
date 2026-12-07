@@ -6,11 +6,11 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Chat
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -75,9 +75,9 @@ class MainActivity : ComponentActivity() {
                                     val icon = when (item.route) {
                                         AppRoutes.Setup -> Icons.Default.Home
                                         AppRoutes.Configuration -> Icons.Default.Settings
-                                        AppRoutes.Chat -> Icons.Default.Chat
+                                        AppRoutes.Chat -> Icons.Default.Send
                                         AppRoutes.Tasks -> Icons.Default.List
-                                        else -> Icons.Default.Storage
+                                        else -> Icons.Default.Info
                                     }
                                     NavigationBarItem(
                                         selected = destination?.hierarchy?.any { it.route == item.route } == true,
