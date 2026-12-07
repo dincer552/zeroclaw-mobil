@@ -7,6 +7,14 @@ data class ServerProfile(
     val port: Int,
     val username: String,
     val authenticationType: SshAuthenticationType,
+    /** Reference to the encrypted password secret in Keystore (password auth only). */
+    val passwordSecretId: String? = null,
+    /** Reference to the encrypted private key secret in Keystore (private key auth only). */
+    val privateKeySecretId: String? = null,
+    /** Reference to the encrypted private key passphrase secret in Keystore. */
+    val passphraseSecretId: String? = null,
+    /** SHA-256 fingerprint of the pinned host key, if trusted. */
+    val hostKeyFingerprint: String? = null,
 ) {
     init {
         require(id.isNotBlank())

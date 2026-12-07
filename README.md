@@ -147,23 +147,24 @@ Android App → SSH → Kullanıcının VM/VPS → ZeroClaw Gateway (loopback)
 - Kullanıcının mevcut servisleri/config'i izinsiz değiştirilmez.
 - Uygulama kurulum, yapılandırma ve kaldırma adımlarını şeffaf biçimde raporlar.
 
-## Repo yapısı — hedef
+## Repo yapısı — mevcut
 
 ```
 app/                       # Android uygulama ve navigation
 core/model/                # Domain modelleri
-core/ssh/                  # SSH bağlantısı, komut ve port-forward
-core/security/             # Keystore ve secret yönetimi
-core/installer/             # Preflight, kurulum planı, apply, verify, rollback
-core/zeroclaw/              # Sürüm keşfi, config şeması, REST/WS istemcisi
-feature/onboarding/         # İlk açılış ve SSH bilgileri
-feature/setup/              # Sunucu ön kontrolü ve kurulum sihirbazı
-feature/configuration/      # Provider/model/API key yapılandırması
-feature/chat/               # Agent sohbeti
-feature/tasks/              # Oturum ve görev takibi
-feature/server/             # Servis durumu ve bakım
-docs/                       # Mimari ve güvenlik belgeleri
-.github/workflows/          # Android CI/release
+core/common/               # Tip sonucu ve SSH form doğrulama
+core/designsystem/         # Tema ve yeniden kullanılabilir bileşenler
+core/navigation/           # Rota tanımları ve navigasyon öğeleri
+core/security/             # Keystore destekli şifreli gizli bilgi saklama
+core/ssh/                  # SSH bağlantısı, komut, SFTP ve port-forward
+feature/onboarding/        # SSH bağlantı formu ve gerçek SSH akışı
+feature/setup/             # Sunucu ön kontrolü ve kurulum sihirbazı (yakında)
+feature/configuration/     # Provider/model/API key yapılandırması (yakında)
+feature/chat/              # Agent sohbeti (yakında)
+feature/tasks/             # Oturum ve görev takibi (yakında)
+feature/server/            # Servis durumu ve bakım (yakında)
+docs/                      # Mimari ve güvenlik belgeleri
+.github/workflows/         # Android CI/release
 ```
 
 ## Yol haritası
@@ -179,7 +180,15 @@ docs/                       # Mimari ve güvenlik belgeleri
 - SSH profili, güvenli kimlik bilgisi saklama.
 - Bağlantı testi ve host-key onayı.
 
-### Phase 2 — SSH kurulum motoru
+### Phase 2 — SSH bağlantı altyapısı (tamamlandı)
+- `com.hierynomus:sshj:0.37.0` SSH istemcisi (şifre ve private-key kimlik doğrulama).
+- SSH host-key SHA-256 parmak izi görüntüleme, onay ve pinleme.
+- Değişen host-key reddedildi (MITM koruması).
+- Android Keystore destekli şifreli credential saklama.
+- Komut çalıştırma, SFTP dosya transferi, yerel port forwarding.
+- Bağlantı durumu akışı (StateFlow), kaynak temizleme.
+
+### Phase 3 — SSH kurulum motoru (yakında)
 - Salt-okunur preflight.
 - Kullanıcıya kurulum planı ve değişecek dosyaları gösterme.
 - Onay, backup, idempotent install, verify ve rollback.

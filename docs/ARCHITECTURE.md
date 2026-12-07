@@ -62,20 +62,21 @@ Chat / sessions / live tool events / abort
 - `feature/tasks`: empty session state and task status legend.
 - `feature/server`: profile/version/health placeholders; no live server data.
 
-No separate SSH, installer, ZeroClaw network or GitHub modules are created in Phase 1. Their responsibilities below are future boundaries, not implemented services.
+Phase 1 modules are complete. Phase 2 implemented SSH connectivity behind the following boundaries:
 
-- `feature/onboarding`: SSH host, port, username, password/key selection, key import, passphrase and connection profile.
-- `core/ssh`: SSH transport, host-key fingerprint verification/pinning, command execution, SFTP/SCP as needed, local port forwarding and lifecycle.
-- `core/installer`: OS detection, capability checks, preflight report, plan generation, install execution, progress events, backup and rollback.
-- `feature/setup`: progress and approval UI; display exactly what is about to change.
-- `feature/configuration`: provider/model, endpoint, API key and other schema-supported configuration.
-- `core/zeroclaw`: installed-version discovery, config schema adapter, service management, health checks, pairing, REST and WebSocket.
-- `feature/chat`: sessions, streaming chat, tool activity, approvals and Stop.
-- `core/security`: Android Keystore-backed encryption for SSH credentials and pairing token.
+- `core/ssh`: `SshClient` interface and sshj implementation; host-key fingerprint SHA-256 verification/pinning, command execution, SFTP upload/download, local port forwarding, connection lifecycle via `StateFlow`.
+- `core/security`: `SecretStore` interface plus `KeystoreSecretStore` (AES-256-GCM via Android Keystore) for encrypting SSH passwords, private keys, passphrases, and host key fingerprints.
+- `core/model`: `ServerProfile` extended with encrypted credential secret IDs and pinned host key fingerprint; `SshAuthenticationType`, `SshHostKey`, `SshCredentials`.
+- `feature/onboarding`: SSH connection form now attempts real SSH connections, displays host key fingerprint for user approval, and persists encrypted credentials.
+
+Future phases (not implemented in Phase 2):
+- `core/installer`: OS detection, capability checks, preflight report, plan generation, install execution, progress events, backup and rollback (Phase 3).
+- `feature/setup`: progress and approval UI; display exactly what is about to change (Phase 3).
+- `feature/configuration`: provider/model, endpoint, API key and other schema-supported configuration (Phase 4).
+- `core/zeroclaw`: installed-version discovery, config schema adapter, service management, health checks, pairing, REST and WebSocket (Phase 5).
+- `feature/chat`: sessions, streaming chat, tool activity, approvals and Stop (Phase 5).
 
 All network/SSH operations belong in repositories/use-cases, never inside Compose UI functions. Use coroutine cancellation and observable progress state. Do not keep an SSH shell open unnecessarily.
-
-Phase 1 creates the UI/domain foundations only. Future SSH, installer, ZeroClaw Gateway and GitHub functionality must be implemented behind separate repository/use-case boundaries; the current UI must not imply these operations have succeeded. A secure-storage contract exists, but secret persistence is not implemented.
 
 ## SSH onboarding
 

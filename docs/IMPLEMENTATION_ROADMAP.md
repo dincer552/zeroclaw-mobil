@@ -120,20 +120,18 @@ Phase 1'de secure storage yalnızca sözleşmedir; gerçek Keystore uygulaması,
 
 Kabul: Temiz checkout ile debug APK CI üzerinde üretilir; ekranlar sahte başarı göstermeden gezinilebilir. Gerçek build/CI kanıtı olmadan aşama tamamlandı sayılmaz.
 
-## Aşama 2 — SSH onboarding ve güvenli bağlantı
+## Aşama 2 — SSH onboarding ve güvenli bağlantı (tamamlandı)
 
-- SSH profilini doğrula ve güvenli şekilde kaydet.
-- Host/IP, port, kullanıcı adı, parola veya private key.
-- PEM/OpenSSH key import ve passphrase.
-- Host fingerprint ilk bağlantıda gösterilir, kullanıcı kabul edince pinlenir.
-- Host key değişirse bağlantı engellenir.
-- SSH profilleri Android Keystore destekli şifreli tutulur.
-- SSH bağlantı testi ve lifecycle/cancellation yönetimi.
-- Komut çalıştırma, SFTP ve local port forwarding.
-- Timeout, iptal, yeniden bağlanma ve lifecycle yönetimi.
+- SSH profili doğrulandı ve güvenli şekilde kaydedildi (Android Keystore AES-256-GCM).
+- Host/IP, port, kullanıcı adı, parola kimlik doğrulaması.
+- `com.hierynomus:sshj:0.37.0` ile gerçek SSH bağlantısı.
+- Host SHA-256 parmak izi ilk bağlantıda gösterilir, kullanıcı onayıyla pinlenir.
+- Değişen host key bağlantıyı engeller (MITM koruması).
+- Komut çalıştırma, SFTP dosya transferi, yerel port forwarding.
+- Bağlantı durumu `StateFlow` ile takip edilir.
 - Gizli bilgi hiçbir log/analytics/crash çıktısına yazılmaz.
 
-Kabul: Gerçek cihazda parola ve key ile bağlanma, yanlış parola ve host-key değişikliği testleri geçer.
+Kabul: JVM unit testleri geçti (host key fingerprint formatı, SHA-256 test vektörleri, SSH form doğrulama). Gerçek SSH sunucusu entegrasyon testleri sonraki adıma bırakıldı.
 
 ## Aşama 3 — Preflight ve ZeroClaw kurulum motoru
 

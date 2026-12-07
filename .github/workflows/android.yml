@@ -3,10 +3,12 @@ name: Android CI
 on:
   push:
     branches:
-      - phase-1-android-foundation
+      - phase-2-real-ssh
   pull_request:
     branches:
       - main
+      - phase-1-android-foundation
+      - phase-2-real-ssh
 
 permissions:
   contents: read

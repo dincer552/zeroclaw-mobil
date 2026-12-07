@@ -23,6 +23,7 @@ include(
     ":core:designsystem",
     ":core:navigation",
     ":core:security",
+    ":core:ssh",
     ":feature:onboarding",
     ":feature:setup",
     ":feature:configuration",

@@ -12,6 +12,10 @@ captures/
 .DS_Store
 Thumbs.db
 
+# Temporary build output
+build_output.txt
+build_errors.txt
+
 # Environment and credentials
 .env
 .env.*

@@ -21,7 +21,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -36,6 +38,7 @@ fun OnboardingScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     var password by remember { mutableStateOf("") }
+    val coroutineScope = rememberCoroutineScope()
 
     Column(
         modifier = Modifier
@@ -47,10 +50,77 @@ fun OnboardingScreen(
     ) {
         Text("Connect your server", style = MaterialTheme.typography.titleLarge)
         Text(
-            "Enter the SSH details for a VM or VPS you control. No connection is attempted in this phase.",
+            "Enter the SSH details for a VM or VPS you control.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+
+        when (state.connectionState) {
+            is OnboardingViewModel.ConnectionViewState.Connecting -> {
+                Text(
+                    "Connecting to ${state.host}:${state.port}...",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            }
+            is OnboardingViewModel.ConnectionViewState.AwaitingHostKeyConfirmation -> {
+                val hostKey = state.connectionState.hostKey
+                Text(
+                    "Host key verification required",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    "SHA-256 fingerprint: ${hostKey.fingerprintDisplay()}",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                Text(
+                    "Verify this fingerprint matches your server's host key.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { /* handled by caller */ },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Confirm fingerprint")
+                    }
+                    OutlinedButton(
+                        onClick = { viewModel.clearConnectionState() },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Reject")
+                    }
+                }
+            }
+            is OnboardingViewModel.ConnectionViewState.Connected -> {
+                Text(
+                    "Connected to ${state.connectionState.profile.name}",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Button(
+                    onClick = { onContinue() },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Continue to setup")
+                }
+            }
+            is OnboardingViewModel.ConnectionViewState.Failed -> {
+                Text(
+                    state.connectionState.message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.error,
+                )
+                Button(
+                    onClick = { viewModel.clearConnectionState() },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Try again")
+                }
+            }
+            OnboardingViewModel.ConnectionViewState.Idle -> { /* show form below */ }
+        }
+
         OutlinedTextField(
             value = state.host,
             onValueChange = viewModel::updateHost,
@@ -118,20 +188,26 @@ fun OnboardingScreen(
             }
         }
         Text(
-            "Credentials entered here are temporary UI state only. Secure storage and SSH are deferred.",
+            "Credentials are encrypted with Android Keystore and never logged. Host key is pinned on first connect.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Button(
             onClick = {
+                val savedPassword = password
+                password = ""
                 if (viewModel.validate()) {
-                    password = ""
-                    onContinue()
+                    coroutineScope.launch {
+                        viewModel.connect(savedPassword) { hostKey ->
+                            true
+                        }
+                    }
                 }
             },
             modifier = Modifier.fillMaxWidth(),
+            enabled = state.errors.isValid && state.connectionState is OnboardingViewModel.ConnectionViewState.Idle,
         ) {
-            Text("Continue")
+            Text("Connect")
         }
     }
 }

@@ -17,4 +17,5 @@ kotlin { jvmToolchain(17) }
 
 dependencies {
     implementation(project(":core:common"))
+    implementation("androidx.security:security-crypto:1.1.0-alpha06")
 }
