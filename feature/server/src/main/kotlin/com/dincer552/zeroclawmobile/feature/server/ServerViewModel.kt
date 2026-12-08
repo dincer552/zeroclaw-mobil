@@ -5,6 +5,7 @@ import com.dincer552.zeroclawmobile.core.model.ConnectionState
 import com.dincer552.zeroclawmobile.core.model.ServerProfile
 import com.dincer552.zeroclawmobile.core.ssh.SshAppContainer
 import com.dincer552.zeroclawmobile.core.ssh.SshClient
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -38,7 +39,7 @@ class ServerViewModel : ViewModel() {
 
     fun refreshAll() {
         val profile = _uiState.value.profile ?: return
-        kotlinx.coroutines.Dispatchers.Default.launch {
+        viewModelScope.launch(Dispatchers.Default) {
             // Fetch ZeroClaw version
             val versionResult = sshClient.executeCommand("zeroclaw --version 2>/dev/null || echo 'not installed'")
             if (versionResult is com.dincer552.zeroclawmobile.core.common.AppResult.Success) {

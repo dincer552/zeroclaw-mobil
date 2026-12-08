@@ -10,5 +10,5 @@ sealed interface AppError {
     data class Validation(val message: String) : AppError
     data object StorageUnavailable : AppError
     data object NotImplemented : AppError
-    data class Unexpected(val message: String) : AppError
+    data class Unexpected(val message: String, val cause: Throwable? = null) : AppError
 }

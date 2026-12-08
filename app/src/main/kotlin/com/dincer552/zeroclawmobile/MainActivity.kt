@@ -103,7 +103,16 @@ private fun ZeroClawApp() {
             ) { padding ->
                 when (tab) {
                     0 -> HomeScreen(Modifier.padding(padding), onSetup = { tab = 1 })
-                    1 -> ServerScreen(Modifier.padding(padding))
+                    1 -> ServerScreen(
+                        modifier = Modifier.padding(padding),
+                        onAddServer = {},
+                        onEditServer = {},
+                        onConnect = {},
+                        onDisconnect = {},
+                        onStartService = {},
+                        onStopService = {},
+                        onRestartService = {},
+                    )
                     2 -> ChatScreen(onOpenHistory = {}, viewModel = androidx.lifecycle.viewmodel.compose.viewModel())
                     else -> TasksScreen(viewModel = androidx.lifecycle.viewmodel.compose.viewModel())
                 }

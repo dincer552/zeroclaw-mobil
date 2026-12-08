@@ -19,6 +19,7 @@ dependencies {
     implementation(project(":core:common"))
     implementation(project(":core:model"))
     implementation(project(":core:security"))
+    implementation(libs.kotlinx.coroutines.core)
     implementation(libs.sshj)
     implementation(libs.bouncycastle)
     implementation(libs.slf4j)

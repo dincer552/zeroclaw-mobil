@@ -6,6 +6,7 @@ import com.dincer552.zeroclawmobile.core.model.ChatMessage
 import com.dincer552.zeroclawmobile.core.model.GatewayConnectionState
 import com.dincer552.zeroclawmobile.core.model.ServerProfile
 import com.dincer552.zeroclawmobile.core.ssh.SshAppContainer
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -32,7 +33,7 @@ class ChatViewModel : ViewModel() {
         gatewayClient = GatewayClient(SshAppContainer.sshClient, profile, localPort)
         _uiState.update { it.copy(connectionState = GatewayConnectionState.CONNECTING) }
         // Observe connection state
-        kotlinx.coroutines.Dispatchers.Default.launch {
+        viewModelScope.launch(Dispatchers.Default) {
             gatewayClient?.connectionState?.collect { state ->
                 _uiState.update { it.copy(connectionState = state) }
             }

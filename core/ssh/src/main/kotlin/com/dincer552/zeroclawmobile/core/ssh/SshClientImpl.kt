@@ -440,21 +440,23 @@ object PrivateKeyParser {
                 }
             }
             is PKCS8EncryptedPrivateKeyInfo -> {
-                // Encrypted PKCS#8 private key
+                // Encrypted PKCS#8 private key — validate passphrase, keep original bytes for SSHJ
                 if (passphrase == null || passphrase.isBlank()) {
                     throw IllegalArgumentException("Passphrase required for encrypted private key")
                 }
                 val provider = JcaPEMKeyConverter().setProvider("BC")
                 val keyPair = provider.getKeyPair(pemObject, passphrase.toCharArray())
-                keyPair.private.encoded
+                require(keyPair.private.encoded != null) { "Failed to decode private key" }
             }
             is PEMKeyPair -> {
-                // PEM key pair (unencrypted)
+                // PEM key pair (unencrypted) — validate, keep original bytes for SSHJ
                 val provider = JcaPEMKeyConverter().setProvider("BC")
                 val keyPair = provider.getKeyPair(pemObject)
-                keyPair.private.encoded
+                require(keyPair.private.encoded != null) { "Failed to decode private key" }
             }
             else -> throw IllegalArgumentException("Unsupported key format: ${pemObject?.javaClass?.simpleName}")
         }
+        // Return the original key bytes; SSHJ's ResourceKeyProvider parses PEM/PKCS#8 itself.
+        return keyData
     }
 }

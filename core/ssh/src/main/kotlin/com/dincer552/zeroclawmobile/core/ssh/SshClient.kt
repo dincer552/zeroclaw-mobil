@@ -1,6 +1,6 @@
 package com.dincer552.zeroclawmobile.core.ssh
 
-import com.dincer552.zeroclawmobile.common.AppResult
+import com.dincer552.zeroclawmobile.core.common.AppResult
 import kotlinx.coroutines.flow.Flow
 
 /**

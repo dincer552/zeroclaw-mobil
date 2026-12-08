@@ -140,7 +140,14 @@ private fun MessageBubble(message: ChatMessage) {
             shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
         ) {
             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                Text(text = when (message.role) { ChatRole.USER -> "You" ChatRole.ASSISTANT -> "ZeroClaw" ChatRole.SYSTEM -> "System" }, style = MaterialTheme.typography.labelSmall)
+                Text(
+                    text = when (message.role) {
+                        ChatRole.USER -> "You"
+                        ChatRole.ASSISTANT -> "ZeroClaw"
+                        ChatRole.SYSTEM -> "System"
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                )
                 Text(text = message.content, modifier = Modifier.padding(top = 3.dp), style = MaterialTheme.typography.bodyMedium)
             }
         }

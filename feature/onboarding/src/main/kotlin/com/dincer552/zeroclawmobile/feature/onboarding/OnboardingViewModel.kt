@@ -44,8 +44,8 @@ sealed class ConnectionViewState {
 
 class OnboardingViewModel : ViewModel() {
     private var hostKeyDecision: CompletableDeferred<Boolean>? = null
-    private val sshClient: SshClient = SshAppContainer.sshClient
-    private val secretStore = SshAppContainer.secretStore
+    private val sshClient: SshClient by lazy { SshAppContainer.sshClient }
+    private val secretStore: SecretStore by lazy { SshAppContainer.secretStore }
 
     private val _uiState = MutableStateFlow(OnboardingUiState())
     val uiState: StateFlow<OnboardingUiState> = _uiState.asStateFlow()
@@ -138,7 +138,7 @@ class OnboardingViewModel : ViewModel() {
                         val secretId = SecretId("password_$profileId")
                         val storeResult = secretStore.put(secretId, password.toByteArray(Charsets.UTF_8))
                         if (storeResult is AppResult.Failure) {
-                            return@when AppResult.Failure(AppError.StorageUnavailable)
+                            return AppResult.Failure(AppError.StorageUnavailable)
                         }
                         secretId.value
                     } else null,
@@ -147,7 +147,7 @@ class OnboardingViewModel : ViewModel() {
                         val keyData = java.io.File(state.privateKeyPath!!).readBytes()
                         val storeResult = secretStore.put(secretId, keyData)
                         if (storeResult is AppResult.Failure) {
-                            return@when AppResult.Failure(AppError.StorageUnavailable)
+                            return AppResult.Failure(AppError.StorageUnavailable)
                         }
                         secretId.value
                     } else null,
@@ -155,7 +155,7 @@ class OnboardingViewModel : ViewModel() {
                         val secretId = SecretId("passphrase_$profileId")
                         val storeResult = secretStore.put(secretId, state.passphrase.toByteArray(Charsets.UTF_8))
                         if (storeResult is AppResult.Failure) {
-                            return@when AppResult.Failure(AppError.StorageUnavailable)
+                            return AppResult.Failure(AppError.StorageUnavailable)
                         }
                         secretId.value
                     } else null,
