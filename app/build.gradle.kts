@@ -7,6 +7,7 @@ plugins {
 android {
     namespace = "com.dincer552.zeroclawmobile"
     compileSdk = 36
+    buildToolsVersion = "36.0.0"
 
     defaultConfig {
         applicationId = "com.dincer552.zeroclawmobile"
@@ -15,14 +16,18 @@ android {
         versionCode = 1
         versionName = "0.1.1"
     }
-
-    buildFeatures {
-        compose = true
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+        }
     }
-
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    buildFeatures {
+        compose = true
     }
 }
 

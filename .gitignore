@@ -16,6 +16,9 @@ Thumbs.db
 build_output.txt
 build_errors.txt
 
+# Kotlin compiler daemon state (local build tooling cache)
+.kotlin/
+
 # Environment and credentials
 .env
 .env.*
