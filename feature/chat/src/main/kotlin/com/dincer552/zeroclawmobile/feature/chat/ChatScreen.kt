@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
@@ -54,10 +53,9 @@ fun ChatScreen(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text("Agent chat", style = MaterialTheme.typography.titleMedium)
-            OutlinedButton(onClick = onOpenHistory) {
-                Text("Sessions")
-            }
+            OutlinedButton(onClick = onOpenHistory) { Text("Sessions") }
         }
+
         ConnectionStatus(
             label = when (state.connectionState) {
                 GatewayConnectionState.UNKNOWN -> "Status unavailable"
@@ -68,11 +66,10 @@ fun ChatScreen(
             },
             connected = state.connectionState == GatewayConnectionState.CONNECTED,
         )
+
         if (state.messages.isEmpty()) {
             Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
@@ -94,32 +91,38 @@ fun ChatScreen(
                 }
             }
         }
+
         OutlinedTextField(
             value = draft,
             onValueChange = { draft = it },
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Message") },
-            placeholder = { Text("Chat becomes available after Gateway setup") },
+            placeholder = { Text("Type a message...") },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-            enabled = false,
+            enabled = state.connectionState == GatewayConnectionState.CONNECTED && !state.isSending,
+            onImeActionPerformed = { action, _ ->
+                if (action == ImeAction.Send && draft.isNotBlank()) {
+                    viewModel.sendMessage(draft)
+                    draft = ""
+                }
+            },
         )
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            OutlinedButton(onClick = {}, enabled = false, modifier = Modifier.weight(1f)) {
-                Text("Stop")
-            }
-            Button(onClick = {}, enabled = false, modifier = Modifier.weight(1f)) {
-                Text("Send")
-            }
+            OutlinedButton(
+                onClick = { viewModel.stopCurrentTask() },
+                enabled = state.connectionState == GatewayConnectionState.CONNECTED && state.currentTaskId != null,
+                modifier = Modifier.weight(1f),
+            ) { Text("Stop") }
+            Button(
+                onClick = { if (draft.isNotBlank()) { viewModel.sendMessage(draft); draft = "" } },
+                enabled = state.connectionState == GatewayConnectionState.CONNECTED && draft.isNotBlank() && !state.isSending,
+                modifier = Modifier.weight(1f),
+            ) { Text("Send") }
         }
-        Text(
-            "Chat, streaming, and Stop are not connected in this build.",
-            modifier = Modifier.align(Alignment.CenterHorizontally),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 
@@ -131,35 +134,14 @@ private fun MessageBubble(message: ChatMessage) {
         horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
     ) {
         Surface(
-            modifier = Modifier
-                .fillMaxWidth(0.86f)
-                .padding(vertical = 4.dp),
-            color = if (isUser) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceVariant
-            },
-            contentColor = if (isUser) {
-                MaterialTheme.colorScheme.onPrimaryContainer
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            shape = RoundedCornerShape(16.dp),
+            modifier = Modifier.fillMaxWidth(0.86f).padding(vertical = 4.dp),
+            color = if (isUser) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+            contentColor = if (isUser) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
         ) {
             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
-                Text(
-                    text = when (message.role) {
-                        ChatRole.USER -> "You"
-                        ChatRole.ASSISTANT -> "ZeroClaw"
-                        ChatRole.SYSTEM -> "System"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                )
-                Text(
-                    text = message.content,
-                    modifier = Modifier.padding(top = 3.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                Text(text = when (message.role) { ChatRole.USER -> "You" ChatRole.ASSISTANT -> "ZeroClaw" ChatRole.SYSTEM -> "System" }, style = MaterialTheme.typography.labelSmall)
+                Text(text = message.content, modifier = Modifier.padding(top = 3.dp), style = MaterialTheme.typography.bodyMedium)
             }
         }
     }

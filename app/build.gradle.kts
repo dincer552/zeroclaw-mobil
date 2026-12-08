@@ -37,6 +37,15 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.ui.tooling.preview)
+    implementation(libs.androidx.navigation.compose)
+    implementation(libs.androidx.lifecycle.viewmodel.compose)
+
+    implementation(project(":feature:onboarding"))
+    implementation(project(":feature:setup"))
+    implementation(project(":feature:configuration"))
+    implementation(project(":feature:chat"))
+    implementation(project(":feature:tasks"))
+    implementation(project(":feature:server"))
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

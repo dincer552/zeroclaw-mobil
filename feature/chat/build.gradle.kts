@@ -24,4 +24,6 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(project(":core:designsystem"))
     implementation(project(":core:model"))
+    implementation(project(":core:gateway"))
+    implementation(project(":core:ssh"))
 }

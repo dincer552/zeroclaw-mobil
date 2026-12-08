@@ -1,18 +1,79 @@
 package com.dincer552.zeroclawmobile.feature.chat
 
 import androidx.lifecycle.ViewModel
+import com.dincer552.zeroclawmobile.core.gateway.GatewayClient
 import com.dincer552.zeroclawmobile.core.model.ChatMessage
 import com.dincer552.zeroclawmobile.core.model.GatewayConnectionState
+import com.dincer552.zeroclawmobile.core.model.ServerProfile
+import com.dincer552.zeroclawmobile.core.ssh.SshAppContainer
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-
-data class ChatUiState(
-    val messages: List<ChatMessage> = emptyList(),
-    val connectionState: GatewayConnectionState = GatewayConnectionState.DISCONNECTED,
-)
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 class ChatViewModel : ViewModel() {
+    private var gatewayClient: GatewayClient? = null
+    private var currentProfile: ServerProfile? = null
+
+    data class ChatUiState(
+        val messages: List<ChatMessage> = emptyList(),
+        val connectionState: GatewayConnectionState = GatewayConnectionState.DISCONNECTED,
+        val isSending: Boolean = false,
+        val currentTaskId: String? = null,
+        val error: String? = null,
+    )
+
     private val _uiState = MutableStateFlow(ChatUiState())
     val uiState: StateFlow<ChatUiState> = _uiState.asStateFlow()
+
+    fun initialize(profile: ServerProfile, localPort: Int) {
+        currentProfile = profile
+        gatewayClient = GatewayClient(SshAppContainer.sshClient, profile, localPort)
+        _uiState.update { it.copy(connectionState = GatewayConnectionState.CONNECTING) }
+        // Observe connection state
+        kotlinx.coroutines.Dispatchers.Default.launch {
+            gatewayClient?.connectionState?.collect { state ->
+                _uiState.update { it.copy(connectionState = state) }
+            }
+            gatewayClient?.messages?.collect { messages ->
+                _uiState.update { it.copy(messages = messages) }
+            }
+        }
+    }
+
+    fun connectWithPairingToken(token: String) {
+        gatewayClient?.pair(token)?.let { result ->
+            if (result is com.dincer552.zeroclawmobile.core.common.AppResult.Failure) {
+                _uiState.update { it.copy(error = result.error.toString()) }
+            }
+        }
+    }
+
+    fun sendMessage(content: String) {
+        _uiState.update { it.copy(isSending = true, error = null) }
+        gatewayClient?.sendMessage(content)?.let { result ->
+            if (result is com.dincer552.zeroclawmobile.core.common.AppResult.Success) {
+                _uiState.update { it.copy(isSending = false, currentTaskId = result.value) }
+            } else {
+                _uiState.update { it.copy(isSending = false, error = result.error.toString()) }
+            }
+        }
+    }
+
+    fun stopCurrentTask() {
+        _uiState.value.currentTaskId?.let { taskId ->
+            gatewayClient?.stopTask(taskId)
+            _uiState.update { it.copy(currentTaskId = null) }
+        }
+    }
+
+    fun loadHistory() {
+        gatewayClient?.loadHistory()
+    }
+
+    override fun onCleared() {
+        gatewayClient?.disconnect()
+        super.onCleared()
+    }
 }

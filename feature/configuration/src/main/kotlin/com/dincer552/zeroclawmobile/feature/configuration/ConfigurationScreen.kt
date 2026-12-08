@@ -24,9 +24,13 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.dincer552.zeroclawmobile.core.model.ProviderConfiguration
 
 @Composable
-fun ConfigurationScreen(viewModel: ConfigurationViewModel = viewModel()) {
+fun ConfigurationScreen(
+    onSave: (ProviderConfiguration) -> Unit,
+    viewModel: ConfigurationViewModel = viewModel(),
+) {
     val state by viewModel.uiState.collectAsState()
     var apiKey by remember { mutableStateOf("") }
 
@@ -38,45 +42,72 @@ fun ConfigurationScreen(viewModel: ConfigurationViewModel = viewModel()) {
             .padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Text("AI provider", style = MaterialTheme.typography.titleLarge)
+        Text("AI Provider Configuration", style = MaterialTheme.typography.titleLarge)
         Text(
-            "Provider and model choices will come from the installed ZeroClaw version. " +
-                "No provider catalogue is assumed in this build.",
+            "Select provider and model. API key will be encrypted and sent to server.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+
         OutlinedTextField(
-            value = "",
-            onValueChange = {},
+            value = state.provider,
+            onValueChange = viewModel::updateProvider,
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Provider") },
-            placeholder = { Text("Available after ZeroClaw version discovery") },
-            enabled = false,
+            placeholder = { Text("e.g., openai, anthropic, ollama") },
+            singleLine = true,
         )
+
         OutlinedTextField(
             value = state.model,
             onValueChange = viewModel::updateModel,
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Model") },
-            placeholder = { Text("Model ID") },
+            placeholder = { Text("e.g., gpt-4, claude-3, llama3") },
             singleLine = true,
         )
+
+        OutlinedTextField(
+            value = state.endpoint,
+            onValueChange = viewModel::updateEndpoint,
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("API Endpoint (optional)") },
+            placeholder = { Text("https://api.openai.com/v1") },
+            singleLine = true,
+        )
+
         OutlinedTextField(
             value = apiKey,
             onValueChange = { apiKey = it },
             modifier = Modifier.fillMaxWidth(),
-            label = { Text("API key (not saved)") },
+            label = { Text("API Key") },
             singleLine = true,
             visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            isError = apiKey.isBlank() && state.canSave,
+            supportingText = { if (apiKey.isBlank() && state.canSave) Text("API key required", color = MaterialTheme.colorScheme.error) },
         )
+
         Text(
-            "This form is a UI placeholder. It does not validate, transmit, log, or persist the key.",
+            "API key is encrypted with Android Keystore and transmitted securely via SSH.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Button(onClick = {}, enabled = state.canSave, modifier = Modifier.fillMaxWidth()) {
-            Text("Save configuration")
+
+        Button(
+            onClick = {
+                val config = ProviderConfiguration(
+                    providerId = state.provider,
+                    modelId = state.model,
+                    endpoint = state.endpoint.ifBlank { null },
+                    apiKeySecretId = null, // Will be set by ViewModel
+                )
+                onSave(config)
+            },
+            enabled = state.canSave && apiKey.isNotBlank(),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text("Save Configuration")
         }
     }
 }

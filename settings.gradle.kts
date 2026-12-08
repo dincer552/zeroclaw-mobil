@@ -24,6 +24,8 @@ include(
     ":core:navigation",
     ":core:security",
     ":core:ssh",
+    ":core:installer",
+    ":core:gateway",
     ":feature:onboarding",
     ":feature:setup",
     ":feature:configuration",

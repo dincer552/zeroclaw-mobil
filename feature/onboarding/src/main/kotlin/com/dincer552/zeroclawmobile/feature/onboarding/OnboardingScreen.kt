@@ -1,5 +1,6 @@
 package com.dincer552.zeroclawmobile.feature.onboarding
 
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -40,6 +41,9 @@ fun OnboardingScreen(
     val state by viewModel.uiState.collectAsState()
     var password by remember { mutableStateOf("") }
     val coroutineScope = rememberCoroutineScope()
+    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { viewModel.updatePrivateKeyPath(it.path!!) }
+    }
 
     Column(
         modifier = Modifier
@@ -180,13 +184,41 @@ fun OnboardingScreen(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
             )
         } else {
-            Card(modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    "Private-key import is not available yet. No key is read or stored in this build.",
-                    modifier = Modifier.padding(16.dp),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+            OutlinedTextField(
+                value = state.privateKeyPath ?: "",
+                onValueChange = { /* read-only, set via file picker */ },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Private key file") },
+                placeholder = { Text("Select private key file (.pem, .key, OpenSSH)") },
+                singleLine = true,
+                isError = state.privateKeyError != null,
+                supportingText = { state.privateKeyError?.let { Text(it, color = MaterialTheme.colorScheme.error) } },
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { pickFile.launch(arrayOf("*/*")) },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("Browse")
+                }
+                if (state.privateKeyPath != null) {
+                    OutlinedButton(
+                        onClick = { viewModel.updatePrivateKeyPath(null) },
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Clear")
+                    }
+                }
             }
+            OutlinedTextField(
+                value = state.passphrase,
+                onValueChange = viewModel::updatePassphrase,
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Key passphrase (optional)") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            )
         }
         Text(
             "Credentials are encrypted with Android Keystore and never logged. Host key is pinned on first connect.",

@@ -30,6 +30,15 @@ interface PortForward {
 }
 
 /**
+ * Configuration for SSH keep-alive mechanism.
+ */
+data class KeepAliveConfig(
+    val enabled: Boolean = true,
+    val intervalSeconds: Int = 30,
+    val maxRetries: Int = 3,
+)
+
+/**
  * Abstraction over an SSH transport. Implementations must never log credentials,
  * private keys, or secrets. All network/blocking work is suspend-safe and must
  * be called from coroutines.
@@ -47,6 +56,7 @@ interface SshClient {
     suspend fun connect(
         info: SshConnectionInfo,
         onUntrustedHostKey: suspend (hostKey: SshHostKey) -> Boolean,
+        keepAliveConfig: KeepAliveConfig = KeepAliveConfig(),
     ): AppResult<Unit>
 
     /**
@@ -84,11 +94,18 @@ interface SshClient {
     /** Observe connection state changes. */
     val connectionState: Flow<ConnectionState>
 
+    /** Current keep-alive configuration. */
+    val keepAliveConfig: KeepAliveConfig
+
+    /** Reconnect with the same connection info if disconnected unexpectedly. */
+    suspend fun reconnect(): AppResult<Unit>
+
     sealed interface ConnectionState {
         object Disconnected : ConnectionState
         object Connecting : ConnectionState
         data class AwaitingHostKey(val hostKey: SshHostKey) : ConnectionState
         object Connected : ConnectionState
         data class Failed(val exception: SshException) : ConnectionState
+        data class Reconnecting(val attempt: Int, val maxAttempts: Int) : ConnectionState
     }
 }

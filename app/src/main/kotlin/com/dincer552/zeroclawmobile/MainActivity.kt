@@ -42,6 +42,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dincer552.zeroclawmobile.feature.chat.ChatScreen
+import com.dincer552.zeroclawmobile.feature.server.ServerScreen
+import com.dincer552.zeroclawmobile.feature.tasks.TasksScreen
 
 private val Ink = Color(0xFF090B10)
 private val Panel = Color(0xFF151923)
@@ -53,12 +56,12 @@ private val White = Color(0xFFF4F6FA)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { ZeroClawPreviewApp() }
+        setContent { ZeroClawApp() }
     }
 }
 
 @Composable
-private fun ZeroClawPreviewApp() {
+private fun ZeroClawApp() {
     var tab by remember { mutableIntStateOf(0) }
 
     MaterialTheme(
@@ -101,18 +104,8 @@ private fun ZeroClawPreviewApp() {
                 when (tab) {
                     0 -> HomeScreen(Modifier.padding(padding), onSetup = { tab = 1 })
                     1 -> ServerScreen(Modifier.padding(padding))
-                    2 -> PlaceholderScreen(
-                        modifier = Modifier.padding(padding),
-                        title = "Agent sohbeti",
-                        subtitle = "Gateway bağlantısı kurulduğunda ZeroClaw agent ile sohbet burada açılacak.",
-                        detail = "Bu önizleme sürümünde canlı mesaj gönderimi etkin değil.",
-                    )
-                    else -> PlaceholderScreen(
-                        modifier = Modifier.padding(padding),
-                        title = "Görevler",
-                        subtitle = "Agent oturumları, çalışan işler ve tamamlanan görevler burada listelenecek.",
-                        detail = "Henüz bir ZeroClaw Gateway bağlantısı yok.",
-                    )
+                    2 -> ChatScreen(onOpenHistory = {}, viewModel = androidx.lifecycle.viewmodel.compose.viewModel())
+                    else -> TasksScreen(viewModel = androidx.lifecycle.viewmodel.compose.viewModel())
                 }
             }
         }
@@ -234,62 +227,5 @@ private fun FeatureRow(number: String, title: String, description: String) {
                 Text(description, color = Muted, fontSize = 10.sp, lineHeight = 14.sp)
             }
         }
-    }
-}
-
-@Composable
-private fun ServerScreen(modifier: Modifier = Modifier) {
-    Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        Text("Sunucu bağlantısı", color = White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        Text("Kendi Linux VM/VPS sunucunu ZeroClaw Mobile'a bağla.", color = Muted, fontSize = 12.sp)
-        PlaceholderCard("SSH sunucu adresi", "hostname veya IP adresi")
-        PlaceholderCard("Linux kullanıcı adı", "ör. azureuser")
-        PlaceholderCard("SSH portu", "22")
-        Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(14.dp)) {
-            Text(
-                "Önizleme sürümü: SSH bağlantı formu ve güvenli host-key onayı henüz bu pakete bağlanmadı.",
-                color = Muted,
-                fontSize = 11.sp,
-                lineHeight = 16.sp,
-                modifier = Modifier.padding(16.dp),
-            )
-        }
-        OutlinedButton(onClick = {}, enabled = false, modifier = Modifier.fillMaxWidth()) {
-            Text("SSH bağlantısını başlat", fontSize = 12.sp)
-        }
-    }
-}
-
-@Composable
-private fun PlaceholderCard(title: String, hint: String) {
-    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(12.dp)) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Text(title, color = White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-            Text(hint, color = Muted, fontSize = 11.sp)
-        }
-    }
-}
-
-@Composable
-private fun PlaceholderScreen(modifier: Modifier, title: String, subtitle: String, detail: String) {
-    Column(
-        modifier.fillMaxSize().padding(24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        androidx.compose.foundation.Image(
-            painter = painterResource(R.drawable.ic_zeroclaw_mark),
-            contentDescription = null,
-            modifier = Modifier.size(72.dp),
-        )
-        Spacer(Modifier.height(18.dp))
-        Text(title, color = White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-        Spacer(Modifier.height(8.dp))
-        Text(subtitle, color = Muted, fontSize = 12.sp, lineHeight = 18.sp, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(16.dp))
-        Text(detail, color = Red, fontSize = 10.sp, lineHeight = 15.sp, textAlign = TextAlign.Center)
     }
 }

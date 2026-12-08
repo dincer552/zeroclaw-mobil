@@ -13,6 +13,7 @@ import com.dincer552.zeroclawmobile.core.ssh.SshClient
 import com.dincer552.zeroclawmobile.core.ssh.SshConnectionInfo
 import com.dincer552.zeroclawmobile.core.ssh.SshCredentials
 import com.dincer552.zeroclawmobile.core.ssh.SshHostKey
+import com.dincer552.zeroclawmobile.core.ssh.PrivateKeyParser
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -28,6 +29,9 @@ data class OnboardingUiState(
     val errors: SshConnectionInputErrors = SshConnectionInputErrors(),
     val connectionState: ConnectionViewState = ConnectionViewState.Idle,
     val pendingHostKey: SshHostKey? = null,
+    val privateKeyPath: String? = null,
+    val privateKeyError: String? = null,
+    val passphrase: String = "",
 )
 
 sealed class ConnectionViewState {
@@ -53,7 +57,11 @@ class OnboardingViewModel : ViewModel() {
     fun updateUsername(value: String) = _uiState.update { it.copy(username = value, errors = SshConnectionInputErrors()) }
 
     fun updateAuthenticationType(value: SshAuthenticationType) =
-        _uiState.update { it.copy(authenticationType = value) }
+        _uiState.update { it.copy(authenticationType = value, privateKeyError = null) }
+
+    fun updatePrivateKeyPath(path: String?) = _uiState.update { it.copy(privateKeyPath = path, privateKeyError = null) }
+
+    fun updatePassphrase(value: String) = _uiState.update { it.copy(passphrase = value) }
 
     fun validate(): Boolean {
         val state = _uiState.value
@@ -79,7 +87,19 @@ class OnboardingViewModel : ViewModel() {
                 SshCredentials.Password(password)
             }
             SshAuthenticationType.PRIVATE_KEY -> {
-                return AppResult.Failure(AppError.Unexpected("Private key import not yet wired in UI"))
+                val keyPath = state.privateKeyPath
+                if (keyPath == null || keyPath.isBlank()) {
+                    _uiState.update { it.copy(privateKeyError = "Select a private key file") }
+                    return AppResult.Failure(AppError.Validation("No private key selected"))
+                }
+                try {
+                    val keyData = java.io.File(keyPath).readBytes()
+                    val parsedKey = PrivateKeyParser.parse(keyData, state.passphrase.ifBlank { null })
+                    SshCredentials.PrivateKey(parsedKey, state.passphrase.ifBlank { null })
+                } catch (e: Exception) {
+                    _uiState.update { it.copy(privateKeyError = "Invalid key or passphrase: ${e.message}") }
+                    return AppResult.Failure(AppError.Validation("Invalid private key: ${e.message}"))
+                }
             }
         }
 
@@ -122,8 +142,23 @@ class OnboardingViewModel : ViewModel() {
                         }
                         secretId.value
                     } else null,
-                    privateKeySecretId = null,
-                    passphraseSecretId = null,
+                    privateKeySecretId = if (state.authenticationType == SshAuthenticationType.PRIVATE_KEY) {
+                        val secretId = SecretId("privatekey_$profileId")
+                        val keyData = java.io.File(state.privateKeyPath!!).readBytes()
+                        val storeResult = secretStore.put(secretId, keyData)
+                        if (storeResult is AppResult.Failure) {
+                            return@when AppResult.Failure(AppError.StorageUnavailable)
+                        }
+                        secretId.value
+                    } else null,
+                    passphraseSecretId = if (state.authenticationType == SshAuthenticationType.PRIVATE_KEY && state.passphrase.isNotBlank()) {
+                        val secretId = SecretId("passphrase_$profileId")
+                        val storeResult = secretStore.put(secretId, state.passphrase.toByteArray(Charsets.UTF_8))
+                        if (storeResult is AppResult.Failure) {
+                            return@when AppResult.Failure(AppError.StorageUnavailable)
+                        }
+                        secretId.value
+                    } else null,
                     hostKeyFingerprint = null,
                 )
                 _uiState.update { it.copy(connectionState = ConnectionViewState.Connected(profile)) }
@@ -139,7 +174,7 @@ class OnboardingViewModel : ViewModel() {
                             is com.dincer552.zeroclawmobile.core.ssh.SshException.HostKeyNotTrusted ->
                                 "Host key not trusted"
                             is com.dincer552.zeroclawmobile.core.ssh.SshException.AuthenticationFailed ->
-                                "Authentication failed: check username/password"
+                                "Authentication failed: check username/password or key"
                             else -> e.message ?: "Connection failed"
                         }
                     }
