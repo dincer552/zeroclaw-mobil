@@ -1,14 +1,27 @@
 package com.dincer552.zeroclawmobile.core.gateway
 
-import com.dincer552.zeroclawmobile.core.common.AppResult
 import com.dincer552.zeroclawmobile.core.common.AppError
+import com.dincer552.zeroclawmobile.core.common.AppResult
 import com.dincer552.zeroclawmobile.core.model.ChatMessage
 import com.dincer552.zeroclawmobile.core.model.ChatRole
 import com.dincer552.zeroclawmobile.core.model.GatewayConnectionState
 import com.dincer552.zeroclawmobile.core.model.ServerProfile
+import com.dincer552.zeroclawmobile.core.security.SecretId
+import com.dincer552.zeroclawmobile.core.ssh.SshAppContainer
 import com.dincer552.zeroclawmobile.core.ssh.SshClient
-import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -16,22 +29,13 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
-import okio.ByteString
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.channels.ReceiveChannel
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
-import java.lang.reflect.Type
+import java.util.UUID
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 /**
- * Client for communicating with ZeroClaw Gateway via REST and WebSocket.
- * Handles pairing, chat streaming, and task management.
+ * Client for the ZeroClaw Gateway.
+ * Uses POST /pair, /api/status, /api/sessions/{id}/messages,
+ * /api/sessions/{id}/abort and /ws/chat with a bearer token.
  */
 class GatewayClient(
     private val sshClient: SshClient,
@@ -43,183 +47,334 @@ class GatewayClient(
         .readTimeout(30, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .build()
-    private val gson = Gson()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var webSocket: WebSocket? = null
-    private val scope = CoroutineScope(Dispatchers.Default)
+    @Volatile private var currentSessionId: String? = null
+    @Volatile private var activeAssistantMessageId: String? = null
+    @Volatile private var explicitlyDisconnected = false
 
     private val _connectionState = MutableStateFlow(GatewayConnectionState.DISCONNECTED)
     val connectionState: StateFlow<GatewayConnectionState> = _connectionState.asStateFlow()
-    private val _messages = MutableStateFlow<MutableList<ChatMessage>>(mutableListOf())
-    val messages: StateFlow<MutableList<ChatMessage>> = _messages.asStateFlow()
+    private val _messages = MutableStateFlow<List<ChatMessage>>(emptyList())
+    val messages: StateFlow<List<ChatMessage>> = _messages.asStateFlow()
 
-    /** Pair with the Gateway using the pairing token from ZeroClaw. */
-    suspend fun pair(pairingToken: String): AppResult<Unit> = withContext(Dispatchers.Default) {
-        _connectionState.value = GatewayConnectionState.CONNECTING
-        val url = "http://127.0.0.1:$localGatewayPort/api/v1/pair"
-        val body = gson.toJson(mapOf("token" to pairingToken))
-        val request = Request.Builder()
-            .url(url)
-            .post(body.toRequestBody("application/json".toMediaType()))
-            .build()
+    private fun tokenSecretId() = SecretId("gateway_token_${serverProfile.id}")
+    private fun sessionSecretId() = SecretId("gateway_session_${serverProfile.id}")
 
-        return try {
-            httpClient.newCall(request).execute().use { response ->
-                if (response.isSuccessful) {
-                    _connectionState.value = GatewayConnectionState.CONNECTED
-                    connectWebSocket()
-                    AppResult.Success(Unit)
-                } else {
-                    _connectionState.value = GatewayConnectionState.FAILED
-                    AppResult.Failure(AppError.Unexpected("Pairing failed: ${response.code} ${response.message}"))
-                }
-            }
-        } catch (e: Exception) {
-            _connectionState.value = GatewayConnectionState.FAILED
-            AppResult.Failure(AppError.Unexpected("Pairing error: ${e.message}", e))
+    private suspend fun readSecret(id: SecretId): String? =
+        when (val result = SshAppContainer.secretStore.get(id)) {
+            is AppResult.Success -> result.value?.toString(Charsets.UTF_8)
+            is AppResult.Failure -> throw IllegalStateException("Secure storage read failed: ${result.error}")
+            AppResult.Loading -> throw IllegalStateException("Secure storage is busy")
+        }
+
+    private suspend fun saveSecret(id: SecretId, value: String) {
+        when (val result = SshAppContainer.secretStore.put(id, value.toByteArray(Charsets.UTF_8))) {
+            is AppResult.Success -> Unit
+            is AppResult.Failure -> throw IllegalStateException("Secure storage write failed: ${result.error}")
+            AppResult.Loading -> throw IllegalStateException("Secure storage is busy")
         }
     }
 
-    /** Connect WebSocket for real-time chat streaming. */
-    private fun connectWebSocket() {
-        val url = "ws://127.0.0.1:$localGatewayPort/api/v1/ws"
-        val request = Request.Builder().url(url).build()
-        webSocket = httpClient.newWebSocket(request, object : WebSocketListener() {
-            override fun onMessage(webSocket: WebSocket, text: String) {
-                try {
-                    val msg = gson.fromJson(text, GatewayMessage::class.java)
-                    when (msg.type) {
-                        "chat_chunk" -> {
-                            _messages.update { list ->
-                                val last = list.lastOrNull()
-                                if (last != null && last.role == ChatRole.ASSISTANT) {
-                                    list.dropLast(1) + last.copy(content = last.content + msg.content)
-                                } else {
-                                    list + ChatMessage(
-                                        id = msg.id ?: java.util.UUID.randomUUID().toString(),
-                                        role = ChatRole.ASSISTANT,
-                                        content = msg.content ?: "",
-                                    )
-                                }
-                            }
-                        }
-                        "chat_complete" -> {
-                            // Message complete
-                        }
-                        "task_update" -> {
-                            // Handle task updates
-                        }
-                        else -> {}
-                    }
-                } catch (e: Exception) {
-                    // Ignore parse errors
+    /** Exchange the one-time pairing code printed by the ZeroClaw gateway for a bearer token. */
+    suspend fun pair(pairingCode: String): AppResult<Unit> = withContext(Dispatchers.IO) {
+        if (pairingCode.isBlank()) {
+            return@withContext AppResult.Failure(AppError.Validation("Pairing code is required"))
+        }
+        _connectionState.value = GatewayConnectionState.CONNECTING
+        explicitlyDisconnected = false
+
+        try {
+            val request = Request.Builder()
+                .url(httpUrl("/pair"))
+                .header("X-Pairing-Code", pairingCode.trim())
+                .post(ByteArray(0).toRequestBody("application/json".toMediaType()))
+                .build()
+
+            val responseBody: String
+            httpClient.newCall(request).execute().use { response ->
+                responseBody = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    _connectionState.value = GatewayConnectionState.FAILED
+                    return@withContext AppResult.Failure(
+                        AppError.Unexpected("Gateway pairing failed: HTTP ${response.code} ${response.message}"),
+                    )
                 }
+            }
+
+            val json = JsonParser.parseString(responseBody).asJsonObject
+            val token = json.get("token")?.takeIf { !it.isJsonNull }?.asString
+                ?.takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException("Gateway pairing response did not contain a bearer token")
+
+            saveSecret(tokenSecretId(), token)
+            val savedSessionId = readSecret(sessionSecretId())
+            val sessionId = savedSessionId?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
+            saveSecret(sessionSecretId(), sessionId)
+            currentSessionId = sessionId
+            connectWebSocket(token, sessionId)
+            AppResult.Success(Unit)
+        } catch (error: Exception) {
+            _connectionState.value = GatewayConnectionState.FAILED
+            AppResult.Failure(
+                AppError.Unexpected("Gateway pairing error: ${error.message ?: error.javaClass.simpleName}", error),
+            )
+        }
+    }
+
+    private fun httpUrl(path: String): HttpUrl =
+        HttpUrl.Builder()
+            .scheme("http")
+            .host("127.0.0.1")
+            .port(localGatewayPort)
+            .addPathSegments(path.trimStart('/'))
+            .build()
+
+    private fun webSocketUrl(token: String, sessionId: String): String =
+        httpUrl("ws/chat")
+            .newBuilder()
+            .addQueryParameter("token", token)
+            .addQueryParameter("agent", "web")
+            .addQueryParameter("session_id", sessionId)
+            .build()
+            .toString()
+            .replaceFirst("http://", "ws://")
+
+    private fun connectWebSocket(token: String, sessionId: String) {
+        webSocket?.cancel()
+        val request = Request.Builder().url(webSocketUrl(token, sessionId)).build()
+        webSocket = httpClient.newWebSocket(request, object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) {
+                _connectionState.value = GatewayConnectionState.CONNECTED
+                webSocket.send(
+                    """{"type":"connect","session_id":"${sessionId}","device_name":"ZeroClaw Mobile","capabilities":["chat"]}""",
+                )
+            }
+
+            override fun onMessage(webSocket: WebSocket, text: String) {
+                runCatching { JsonParser.parseString(text).asJsonObject }
+                    .onSuccess(::handleServerFrame)
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 _connectionState.value = GatewayConnectionState.FAILED
-                // Attempt reconnection after delay
-                scope.launch { kotlinx.coroutines.delay(5000); connectWebSocket() }
+                if (!explicitlyDisconnected) {
+                    scope.launch {
+                        delay(RECONNECT_DELAY_MS)
+                        if (!explicitlyDisconnected) connectWebSocket(token, sessionId)
+                    }
+                }
+            }
+
+            override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (!explicitlyDisconnected) {
+                    _connectionState.value = GatewayConnectionState.DISCONNECTED
+                }
             }
         })
     }
 
-    /** Send a chat message and receive streaming response. */
-    suspend fun sendMessage(content: String): AppResult<String> = withContext(Dispatchers.Default) {
+    private fun handleServerFrame(frame: JsonObject) {
+        when (frame.get("type")?.asString) {
+            "connected", "session_start" -> _connectionState.value = GatewayConnectionState.CONNECTED
+            "chunk" -> appendAssistantChunk(
+                frame.get("content")?.takeIf { !it.isJsonNull }?.asString.orEmpty(),
+            )
+            "done" -> {
+                val fullResponse = frame.get("full_response")?.takeIf { !it.isJsonNull }?.asString
+                if (fullResponse != null) replaceAssistantMessage(fullResponse)
+            }
+            "aborted" -> replaceAssistantMessage("Görev durduruldu.")
+            "tool_call" -> {
+                val toolName = frame.get("name")?.takeIf { !it.isJsonNull }?.asString ?: "tool"
+                appendSystemEvent("Araç çalıştırılıyor: ${toolName}")
+            }
+            "tool_result" -> {
+                val toolName = frame.get("name")?.takeIf { !it.isJsonNull }?.asString ?: "tool"
+                appendSystemEvent("Araç tamamlandı: ${toolName}")
+            }
+            "approval_request" -> {
+                val toolName = frame.get("tool")?.takeIf { !it.isJsonNull }?.asString ?: "araç"
+                appendSystemEvent("Onay bekleniyor: ${toolName}")
+            }
+            "error" -> {
+                val message = frame.get("message")?.takeIf { !it.isJsonNull }?.asString
+                    ?: "Gateway bir hata döndürdü."
+                appendSystemEvent("Gateway hatası: ${message}")
+            }
+        }
+    }
+
+    private fun appendAssistantChunk(chunk: String) {
+        if (chunk.isEmpty()) return
+        val id = activeAssistantMessageId ?: UUID.randomUUID().toString().also {
+            activeAssistantMessageId = it
+        }
+        _messages.update { existing ->
+            val index = existing.indexOfLast { it.id == id }
+            if (index >= 0) {
+                existing.toMutableList().also { list ->
+                    list[index] = list[index].copy(content = list[index].content + chunk)
+                }
+            } else {
+                existing + ChatMessage(id = id, role = ChatRole.ASSISTANT, content = chunk)
+            }
+        }
+    }
+
+    private fun replaceAssistantMessage(content: String) {
+        val id = activeAssistantMessageId ?: return
+        _messages.update { existing ->
+            existing.map { if (it.id == id) it.copy(content = content) else it }
+        }
+        activeAssistantMessageId = null
+    }
+
+    private fun appendSystemEvent(content: String) {
+        _messages.update {
+            it + ChatMessage(UUID.randomUUID().toString(), ChatRole.SYSTEM, content)
+        }
+    }
+
+    /** Send a chat message. Returns the session ID used by the abort endpoint. */
+    suspend fun sendMessage(content: String): AppResult<String> = withContext(Dispatchers.IO) {
         if (_connectionState.value != GatewayConnectionState.CONNECTED) {
-            return AppResult.Failure(AppError.Unexpected("Not connected to Gateway"))
+            return@withContext AppResult.Failure(AppError.Unexpected("Not connected to Gateway"))
+        }
+        if (content.isBlank()) {
+            return@withContext AppResult.Failure(AppError.Validation("Message cannot be empty"))
+        }
+        val sessionId = currentSessionId
+            ?: return@withContext AppResult.Failure(AppError.Unexpected("No active Gateway session"))
+        val socket = webSocket
+            ?: return@withContext AppResult.Failure(AppError.Unexpected("Gateway WebSocket is not open"))
+
+        val assistantId = UUID.randomUUID().toString()
+        activeAssistantMessageId = assistantId
+        _messages.update {
+            it + ChatMessage(UUID.randomUUID().toString(), ChatRole.USER, content) +
+                ChatMessage(assistantId, ChatRole.ASSISTANT, "")
         }
 
-        val msg = GatewayMessage(
-            type = "chat",
-            id = java.util.UUID.randomUUID().toString(),
-            content = content,
-            role = "user",
-        )
-        webSocket?.send(gson.toJson(msg))
-
-        // Add user message immediately
-        val userMsg = ChatMessage(
-            id = msg.id,
-            role = ChatRole.USER,
-            content = content,
-        )
-        _messages.update { it + userMsg }
-
-        // Add placeholder for assistant response
-        val assistantId = java.util.UUID.randomUUID().toString()
-        _messages.update { it + ChatMessage(id = assistantId, role = ChatRole.ASSISTANT, content = "") }
-
-        AppResult.Success(assistantId)
+        if (!socket.send("""{"type":"message","content":${gsonEscape(content)}}""")) {
+            activeAssistantMessageId = null
+            return@withContext AppResult.Failure(AppError.Unexpected("Gateway WebSocket rejected the message"))
+        }
+        AppResult.Success(sessionId)
     }
 
-    /** Stop/abort the current task. */
-    suspend fun stopTask(taskId: String): AppResult<Unit> = withContext(Dispatchers.Default) {
-        val msg = GatewayMessage(type = "stop", id = taskId)
-        webSocket?.send(gson.toJson(msg))
-        AppResult.Success(Unit)
-    }
+    private fun gsonEscape(value: String): String =
+        com.google.gson.Gson().toJson(value)
 
-    /** Load chat history from Gateway. */
-    suspend fun loadHistory(): AppResult<List<ChatMessage>> = withContext(Dispatchers.Default) {
-        val url = "http://127.0.0.1:$localGatewayPort/api/v1/history"
-        val request = Request.Builder().url(url).get().build()
-        return try {
+    /** Abort the running response for this session using ZeroClaw's session abort API. */
+    suspend fun stopTask(taskId: String): AppResult<Unit> = withContext(Dispatchers.IO) {
+        try {
+            val token = readSecret(tokenSecretId())
+                ?: return@withContext AppResult.Failure(AppError.Unexpected("Gateway has not been paired"))
+            val sessionId = currentSessionId ?: taskId.takeIf { it.isNotBlank() }
+                ?: return@withContext AppResult.Failure(AppError.Unexpected("No active Gateway session"))
+
+            val request = Request.Builder()
+                .url(httpUrl("api/sessions/${sessionId}/abort"))
+                .header("Authorization", "Bearer ${token}")
+                .post(ByteArray(0).toRequestBody(null))
+                .build()
+
             httpClient.newCall(request).execute().use { response ->
-                if (response.isSuccessful) {
-                    val json = response.body?.string() ?: "[]"
-                    val type = object : TypeToken<List<GatewayHistoryMessage>>() {}.type
-                    val history = gson.fromJson(json, type)
-                    val messages = history?.map { hm ->
-                        ChatMessage(id = hm.id, role = ChatRole.valueOf(hm.role.uppercase()), content = hm.content)
-                    } ?: emptyList()
-                    _messages.value = messages.toMutableList()
-                    AppResult.Success(messages)
-                } else {
-                    AppResult.Failure(AppError.Unexpected("History load failed: ${response.code}"))
-                }
+                if (response.isSuccessful) AppResult.Success(Unit)
+                else AppResult.Failure(
+                    AppError.Unexpected("Could not stop Gateway session: HTTP ${response.code}"),
+                )
             }
-        } catch (e: Exception) {
-            AppResult.Failure(AppError.Unexpected("History error: ${e.message}", e))
+        } catch (error: Exception) {
+            AppResult.Failure(AppError.Unexpected("Gateway stop failed: ${error.message}", error))
         }
     }
 
-    /** Get Gateway status and model info. */
-    suspend fun getStatus(): AppResult<GatewayStatus> = withContext(Dispatchers.Default) {
-        val url = "http://127.0.0.1:$localGatewayPort/api/v1/status"
-        val request = Request.Builder().url(url).get().build()
-        return try {
+    /** Restore messages for the last locally paired session. */
+    suspend fun loadHistory(): AppResult<List<ChatMessage>> = withContext(Dispatchers.IO) {
+        try {
+            val token = readSecret(tokenSecretId())
+                ?: return@withContext AppResult.Failure(AppError.Unexpected("Gateway has not been paired"))
+            val sessionId = currentSessionId ?: readSecret(sessionSecretId())
+                ?: return@withContext AppResult.Failure(AppError.Unexpected("No saved Gateway session"))
+            currentSessionId = sessionId
+
+            val request = Request.Builder()
+                .url(httpUrl("api/sessions/${sessionId}/messages"))
+                .header("Authorization", "Bearer ${token}")
+                .get()
+                .build()
+
             httpClient.newCall(request).execute().use { response ->
-                if (response.isSuccessful) {
-                    val json = response.body?.string() ?: "{}"
-                    AppResult.Success(gson.fromJson(json, GatewayStatus::class.java))
-                } else {
-                    AppResult.Failure(AppError.Unexpected("Status failed: ${response.code}"))
+                if (!response.isSuccessful) {
+                    return@withContext AppResult.Failure(
+                        AppError.Unexpected("Gateway history failed: HTTP ${response.code}"),
+                    )
                 }
+                val root = JsonParser.parseString(response.body?.string().orEmpty()).asJsonObject
+                val messagesJson = root.getAsJsonArray("messages")
+                val loaded = messagesJson?.mapNotNull { element ->
+                    if (!element.isJsonObject) return@mapNotNull null
+                    val item = element.asJsonObject
+                    val role = parseRole(item.get("role")?.takeIf { !it.isJsonNull }?.asString)
+                    val content = item.get("content")?.takeIf { !it.isJsonNull }?.asString.orEmpty()
+                    ChatMessage(UUID.randomUUID().toString(), role, content)
+                }.orEmpty()
+
+                _messages.value = loaded
+                AppResult.Success(loaded)
             }
-        } catch (e: Exception) {
-            AppResult.Failure(AppError.Unexpected("Status error: ${e.message}", e))
+        } catch (error: Exception) {
+            AppResult.Failure(AppError.Unexpected("Gateway history error: ${error.message}", error))
         }
     }
 
-    /** Disconnect from Gateway. */
+    /** Read live provider/model status from ZeroClaw's authenticated status route. */
+    suspend fun getStatus(): AppResult<GatewayStatus> = withContext(Dispatchers.IO) {
+        try {
+            val token = readSecret(tokenSecretId())
+                ?: return@withContext AppResult.Failure(AppError.Unexpected("Gateway has not been paired"))
+            val request = Request.Builder()
+                .url(httpUrl("api/status"))
+                .header("Authorization", "Bearer ${token}")
+                .get()
+                .build()
+
+            httpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    return@withContext AppResult.Failure(
+                        AppError.Unexpected("Gateway status failed: HTTP ${response.code}"),
+                    )
+                }
+                val json = JsonParser.parseString(response.body?.string().orEmpty()).asJsonObject
+                AppResult.Success(
+                    GatewayStatus(
+                        connected = true,
+                        model = json.get("model")?.takeIf { !it.isJsonNull }?.asString,
+                        provider = json.get("provider")?.takeIf { !it.isJsonNull }?.asString,
+                        activeTasks = json.get("active_tasks")?.takeIf { !it.isJsonNull }?.asInt ?: 0,
+                    ),
+                )
+            }
+        } catch (error: Exception) {
+            AppResult.Failure(AppError.Unexpected("Gateway status error: ${error.message}", error))
+        }
+    }
+
     fun disconnect() {
-        webSocket?.cancel()
+        explicitlyDisconnected = true
+        webSocket?.close(1000, "Client disconnected")
         webSocket = null
         _connectionState.value = GatewayConnectionState.DISCONNECTED
     }
 
-    data class GatewayMessage(
-        val type: String,
-        val id: String? = null,
-        val content: String? = null,
-        val role: String? = null,
-    )
-
-    data class GatewayHistoryMessage(
-        val id: String,
-        val role: String,
-        val content: String,
-    )
+    private fun parseRole(raw: String?): ChatRole =
+        when (raw?.lowercase()) {
+            "user" -> ChatRole.USER
+            "system" -> ChatRole.SYSTEM
+            else -> ChatRole.ASSISTANT
+        }
 
     data class GatewayStatus(
         val connected: Boolean = false,
@@ -227,4 +382,8 @@ class GatewayClient(
         val provider: String? = null,
         val activeTasks: Int = 0,
     )
+
+    companion object {
+        private const val RECONNECT_DELAY_MS = 5_000L
+    }
 }
