@@ -8,12 +8,12 @@ android {
     compileSdk = 36
     defaultConfig { minSdk = 26 }
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
     }
 }
 
-kotlin { jvmToolchain(17) }
+kotlin { jvmToolchain(21) }
 
 dependencies {
     implementation(project(":core:common"))
@@ -22,6 +22,7 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
     implementation(libs.sshj)
     implementation(libs.bouncycastle)
+    implementation("org.bouncycastle:bcpkix-jdk18on:1.79")
     implementation(libs.slf4j)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

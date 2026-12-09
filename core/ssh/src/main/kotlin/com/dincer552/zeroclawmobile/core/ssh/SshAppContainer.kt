@@ -10,21 +10,21 @@ import com.dincer552.zeroclawmobile.core.security.SecretStore
  * it without depending on the app module.
  */
 object SshAppContainer {
-    private var secretStore: SecretStore? = null
-    private var sshClient: SshClient? = null
+    private var _secretStore: SecretStore? = null
+    private var _sshClient: SshClient? = null
 
     fun initialize(context: Context) {
-        if (secretStore == null) {
-            secretStore = KeystoreSecretStore(context.applicationContext)
+        if (_secretStore == null) {
+            _secretStore = KeystoreSecretStore(context.applicationContext)
         }
-        if (sshClient == null) {
-            sshClient = SshClientImpl(secretStore!!)
+        if (_sshClient == null) {
+            _sshClient = SshClientImpl(_secretStore!!)
         }
     }
 
     val secretStore: SecretStore
-        get() = secretStore ?: error("SshAppContainer not initialized. Call initialize(Context) first.")
+        get() = _secretStore ?: error("SshAppContainer not initialized. Call initialize(Context) first.")
 
     val sshClient: SshClient
-        get() = sshClient ?: error("SshAppContainer not initialized. Call initialize(Context) first.")
+        get() = _sshClient ?: error("SshAppContainer not initialized. Call initialize(Context) first.")
 }

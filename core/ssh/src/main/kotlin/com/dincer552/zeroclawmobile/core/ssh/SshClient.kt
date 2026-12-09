@@ -56,7 +56,7 @@ interface SshClient {
     suspend fun connect(
         info: SshConnectionInfo,
         onUntrustedHostKey: suspend (hostKey: SshHostKey) -> Boolean,
-        keepAliveConfig: KeepAliveConfig = KeepAliveConfig(),
+        keepAliveConfig: KeepAliveConfig,
     ): AppResult<Unit>
 
     /**
@@ -68,7 +68,7 @@ interface SshClient {
      * Execute a read-only or write command on the remote host. Never interpolate
      * arbitrary user text into [command]; use fixed templates with escaped args.
      */
-    suspend fun executeCommand(command: String, timeoutMillis: Long = 30_000): AppResult<SshCommandResult>
+    suspend fun executeCommand(command: String, timeoutMillis: Long): AppResult<SshCommandResult>
 
     /**
      * Upload a local file to the remote host over SFTP. The remote file is
@@ -88,7 +88,7 @@ interface SshClient {
     suspend fun createPortForward(
         remoteHost: String,
         remotePort: Int,
-        bindAddress: String = "127.0.0.1",
+        bindAddress: String,
     ): AppResult<PortForward>
 
     /** Observe connection state changes. */
