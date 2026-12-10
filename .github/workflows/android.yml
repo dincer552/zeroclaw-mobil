@@ -152,9 +152,11 @@ jobs:
           if [ "${{ steps.signing.outputs.available }}" = "true" ]; then
             SRC="app/build/outputs/apk/release/app-release.apk"
             KIND="signed release"
+            SIGNING_NOTE="signed with the repository release keystore (GitHub Secrets)"
           else
             SRC="app/build/outputs/apk/debug/app-debug.apk"
             KIND="debug"
+            SIGNING_NOTE="debug-signed; no signing secrets are configured in this repository, so this is NOT a signed production release"
           fi
           test -s "$SRC"
           BADGING="$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$SRC")"
@@ -162,26 +164,45 @@ jobs:
           echo "$BADGING" | grep -F "versionName='$VERSION'"
           cp "$SRC" "dist/zeroclaw-mobile-${VERSION}-${KIND%% *}.apk"
           ls -l dist
-          echo "APK_KIND=$KIND" >> "$GITHUB_ENV"
+          cat > dist/release-notes.md <<EOF
+          ZeroClaw Mobile ${RELEASE_VERSION} preview release.
 
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: ${{ github.ref_name }}
-          name: ZeroClaw Mobile ${{ env.RELEASE_VERSION }}
-          target_commitish: ${{ github.sha }}
-          prerelease: true
-          make_latest: false
-          fail_on_unmatched_files: true
-          body: |
-            ZeroClaw Mobile ${{ env.RELEASE_VERSION }} preview release.
+          - Version: ${RELEASE_VERSION}
+          - Commit: ${GITHUB_SHA}
+          - APK type: ${KIND} (${SIGNING_NOTE})
+          - Package: com.dincer552.zeroclawmobile
+          - Built with: GitHub Actions (ubuntu-24.04), Java 21 (Temurin), Android SDK 36 / build-tools 36.0.0
+          - Verified before publishing: \`./gradlew --no-daemon clean\`, \`assembleDebug\`, \`test\`, \`lint\`, and APK package/version checks via \`aapt dump badging\`.
 
-            - Version: ${{ env.RELEASE_VERSION }}
-            - Commit: ${{ github.sha }}
-            - APK type: ${{ env.APK_KIND }}${{ steps.signing.outputs.available != 'true' && ' (debug-signed; no signing secrets are configured in this repository, so this is NOT a signed production release)' || '' }}
-            - Package: com.dincer552.zeroclawmobile
-            - Built with: GitHub Actions (ubuntu-24.04), Java 21 (Temurin), Android SDK 36 / build-tools 36.0.0
-            - Verified before publishing: `./gradlew --no-daemon clean`, `assembleDebug`, `test`, `lint`, and APK package/version checks via `aapt dump badging`.
+          This preview APK is for installation testing. SSH installation, provider configuration and live Gateway/chat functions are under active development.
+          EOF
+          cat dist/release-notes.md
 
-            This preview APK is for installation testing. SSH installation, provider configuration and live Gateway/chat functions are under active development.
-          files: dist/*.apk
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_VERSION" >/dev/null 2>&1; then
+            echo "Release $RELEASE_VERSION already exists; updating title and notes."
+            gh release edit "$RELEASE_VERSION" \
+              --title "ZeroClaw Mobile $RELEASE_VERSION" \
+              --notes-file dist/release-notes.md \
+              --prerelease
+          else
+            gh release create "$RELEASE_VERSION" \
+              --target "$GITHUB_SHA" \
+              --title "ZeroClaw Mobile $RELEASE_VERSION" \
+              --notes-file dist/release-notes.md \
+              --prerelease
+          fi
+
+      - name: Upload APK to GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ls -lh dist/
+          gh release upload "$RELEASE_VERSION" dist/*.apk --clobber
+          echo "Release assets:"
+          gh release view "$RELEASE_VERSION" --json assets --jq '.assets[].name'
