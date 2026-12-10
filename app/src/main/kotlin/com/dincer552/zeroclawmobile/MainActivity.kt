@@ -42,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.dincer552.zeroclawmobile.core.ssh.SshAppContainer
 import com.dincer552.zeroclawmobile.feature.chat.ChatScreen
 import com.dincer552.zeroclawmobile.feature.server.ServerScreen
 import com.dincer552.zeroclawmobile.feature.tasks.TasksScreen
@@ -56,6 +57,7 @@ private val White = Color(0xFFF4F6FA)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        SshAppContainer.initialize(applicationContext)
         setContent { ZeroClawApp() }
     }
 }
@@ -208,7 +210,7 @@ private fun HomeScreen(modifier: Modifier = Modifier, onSetup: () -> Unit) {
         FeatureRow("02", "Yapılandırma", "Provider, model ve API anahtarı ayarları")
         FeatureRow("03", "Agent", "Sohbet, görev geçmişi ve canlı aktivite")
         Text(
-            "Önizleme 0.1.1 · Bu sürümde sunucu ve agent işlemleri henüz etkin değildir.",
+            "Önizleme 0.1.2 · Bu sürümde sunucu ve agent işlemleri henüz etkin değildir.",
             color = Muted,
             fontSize = 10.sp,
             lineHeight = 15.sp,

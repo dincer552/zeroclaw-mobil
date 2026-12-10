@@ -6,6 +6,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircleOutline
+import androidx.compose.material.icons.filled.Error
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -18,6 +22,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,19 +68,7 @@ fun SetupScreen(
         when (state.installState) {
             InstallationState.NOT_STARTED -> {
                 Text(
-                    "Ready to install ZeroClaw on your server. This will:
-" +
-                    "1. Run preflight checks (OS, CPU, RAM, disk, sudo)
-" +
-                    "2. Download latest ZeroClaw release from GitHub
-" +
-                    "3. Verify binary checksum
-" +
-                    "4. Install to /usr/local/bin/zeroclaw
-" +
-                    "5. Configure systemd service
-" +
-                    "6. Start ZeroClaw Gateway on localhost:42617",
+                    "Ready to install ZeroClaw on your server. This will:\n1. Run preflight checks (OS, CPU, RAM, disk, sudo)\n2. Download latest ZeroClaw release from GitHub\n3. Verify binary checksum\n4. Install to /usr/local/bin/zeroclaw\n5. Configure systemd service\n6. Start ZeroClaw Gateway on localhost:42617",
                     style = MaterialTheme.typography.bodyMedium,
                 )
                 Button(
@@ -100,15 +93,14 @@ fun SetupScreen(
             InstallationState.SUCCEEDED -> {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     androidx.compose.foundation.Image(
-                        painter = androidx.compose.material.icons.Icons.Default.CheckCircle,
+                        imageVector = Icons.Default.CheckCircleOutline,
                         contentDescription = "Success",
                         modifier = Modifier.size(48.dp),
                         colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.primary),
                     )
                     Text("Installation Successful!", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.primary)
                     Text(
-                        "ZeroClaw ${state.installedVersion ?: "unknown"} is now running.
-Gateway at localhost:42617",
+                        "ZeroClaw ${state.installedVersion ?: "unknown"} is now running.\nGateway at localhost:42617",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -118,7 +110,7 @@ Gateway at localhost:42617",
             InstallationState.FAILED -> {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     androidx.compose.foundation.Image(
-                        painter = androidx.compose.material.icons.Icons.Default.Error,
+                        imageVector = Icons.Default.Error,
                         contentDescription = "Error",
                         modifier = Modifier.size(48.dp),
                         colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(MaterialTheme.colorScheme.error),

@@ -1,8 +1,9 @@
-name: ZeroClaw Mobile Preview APK
+name: ZeroClaw Mobile Android CI & Release
 
 on:
   push:
     branches: [ "main" ]
+    tags: [ "v*" ]
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
@@ -11,14 +12,14 @@ permissions:
   contents: write
 
 concurrency:
-  group: zeroclaw-mobile-preview-${{ github.ref }}
+  group: zeroclaw-mobile-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  preview:
-    name: Build ZeroClaw Mobile preview APK
+  build:
+    name: Build, test and lint
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 30
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -34,48 +35,153 @@ jobs:
         with:
           packages: "platforms;android-36 build-tools;36.0.0"
 
-      - name: Set up Gradle
+      - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.13"
 
-      - name: Build preview APK
-        run: gradle --no-daemon :app:assembleDebug
+      - name: Clean
+        run: ./gradlew --no-daemon clean
 
-      - name: Verify package metadata
+      - name: Assemble debug APK
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: Verify APK metadata
         run: |
           set -euo pipefail
           APK="app/build/outputs/apk/debug/app-debug.apk"
           test -s "$APK"
-          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" | grep -F "package: name='com.dincer552.zeroclawmobile' versionCode='1' versionName='0.1.1'"
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$APK" \
+            | grep -F "package: name='com.dincer552.zeroclawmobile'"
 
-      - name: Upload preview APK artifact
+      - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: zeroclaw-mobile-preview-0.1.1
+          name: zeroclaw-mobile-debug-${{ github.sha }}
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
 
-      - name: Prepare My App Store release asset
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        run: |
-          mkdir -p dist
-          cp app/build/outputs/apk/debug/app-debug.apk dist/zeroclaw-mobile.apk
+      - name: Unit tests
+        run: ./gradlew --no-daemon test
 
-      - name: Publish preview release
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+      - name: Lint
+        run: ./gradlew --no-daemon lint
+
+  release:
+    name: Publish GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      RELEASE_VERSION: ${{ github.ref_name }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: "platforms;android-36 build-tools;36.0.0"
+
+      - name: Set up Gradle cache
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Check signing secrets
+        id: signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "${ANDROID_KEYSTORE_BASE64:-}" ] && [ -n "${ANDROID_KEYSTORE_PASSWORD:-}" ] \
+             && [ -n "${ANDROID_KEY_ALIAS:-}" ] && [ -n "${ANDROID_KEY_PASSWORD:-}" ]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Signing secrets not configured; publishing the debug-signed APK and labeling it as such."
+          fi
+
+      - name: Clean
+        run: ./gradlew --no-daemon clean
+
+      - name: Assemble debug APK
+        if: steps.signing.outputs.available != 'true'
+        run: ./gradlew --no-daemon assembleDebug
+
+      - name: Unit tests
+        run: ./gradlew --no-daemon test
+
+      - name: Lint
+        run: ./gradlew --no-daemon lint
+
+      - name: Decode signing keystore
+        if: steps.signing.outputs.available == 'true'
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/signing"
+          echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/signing/release.keystore"
+
+      - name: Assemble signed release APK
+        if: steps.signing.outputs.available == 'true'
+        env:
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          ./gradlew --no-daemon assembleRelease \
+            -Pandroid.release.storeFile="$RUNNER_TEMP/signing/release.keystore" \
+            -Pandroid.release.storePassword="$ANDROID_KEYSTORE_PASSWORD" \
+            -Pandroid.release.keyAlias="$ANDROID_KEY_ALIAS" \
+            -Pandroid.release.keyPassword="$ANDROID_KEY_PASSWORD"
+
+      - name: Verify APK metadata and prepare asset
+        run: |
+          set -euo pipefail
+          VERSION="${RELEASE_VERSION#v}"
+          mkdir -p dist
+          if [ "${{ steps.signing.outputs.available }}" = "true" ]; then
+            SRC="app/build/outputs/apk/release/app-release.apk"
+            KIND="signed release"
+          else
+            SRC="app/build/outputs/apk/debug/app-debug.apk"
+            KIND="debug"
+          fi
+          test -s "$SRC"
+          BADGING="$("$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$SRC")"
+          echo "$BADGING" | grep -F "package: name='com.dincer552.zeroclawmobile'"
+          echo "$BADGING" | grep -F "versionName='$VERSION'"
+          cp "$SRC" "dist/zeroclaw-mobile-${VERSION}-${KIND%% *}.apk"
+          ls -l dist
+          echo "APK_KIND=$KIND" >> "$GITHUB_ENV"
+
+      - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.1.1
-          name: ZeroClaw Mobile 0.1.1 Preview
-          target_commitish: main
+          tag_name: ${{ github.ref_name }}
+          name: ZeroClaw Mobile ${{ env.RELEASE_VERSION }}
+          target_commitish: ${{ github.sha }}
           prerelease: true
           make_latest: false
-          generate_release_notes: false
-          body: |
-            Preview build for My App Store catalog visibility.
-            This APK contains the branded preview interface only. SSH installation,
-            provider configuration and live Gateway/chat functions are not enabled yet.
-          files: dist/zeroclaw-mobile.apk
           fail_on_unmatched_files: true
+          body: |
+            ZeroClaw Mobile ${{ env.RELEASE_VERSION }} preview release.
+
+            - Version: ${{ env.RELEASE_VERSION }}
+            - Commit: ${{ github.sha }}
+            - APK type: ${{ env.APK_KIND }}${{ steps.signing.outputs.available != 'true' && ' (debug-signed; no signing secrets are configured in this repository, so this is NOT a signed production release)' || '' }}
+            - Package: com.dincer552.zeroclawmobile
+            - Built with: GitHub Actions (ubuntu-24.04), Java 21 (Temurin), Android SDK 36 / build-tools 36.0.0
+            - Verified before publishing: `./gradlew --no-daemon clean`, `assembleDebug`, `test`, `lint`, and APK package/version checks via `aapt dump badging`.
+
+            This preview APK is for installation testing. SSH installation, provider configuration and live Gateway/chat functions are under active development.
+          files: dist/*.apk

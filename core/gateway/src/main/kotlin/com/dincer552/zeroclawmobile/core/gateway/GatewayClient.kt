@@ -23,6 +23,7 @@ import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.lang.reflect.Type
 import java.util.concurrent.TimeUnit
@@ -62,7 +63,7 @@ class GatewayClient(
             .post(body.toRequestBody("application/json".toMediaType()))
             .build()
 
-        return try {
+        try {
             httpClient.newCall(request).execute().use { response ->
                 if (response.isSuccessful) {
                     _connectionState.value = GatewayConnectionState.CONNECTED
@@ -92,13 +93,13 @@ class GatewayClient(
                             _messages.update { list ->
                                 val last = list.lastOrNull()
                                 if (last != null && last.role == ChatRole.ASSISTANT) {
-                                    list.dropLast(1) + last.copy(content = last.content + msg.content)
+                                    (list.dropLast(1) + last.copy(content = last.content + msg.content)).toMutableList()
                                 } else {
-                                    list + ChatMessage(
+                                    (list + ChatMessage(
                                         id = msg.id ?: java.util.UUID.randomUUID().toString(),
                                         role = ChatRole.ASSISTANT,
                                         content = msg.content ?: "",
-                                    )
+                                    )).toMutableList()
                                 }
                             }
                         }
@@ -126,7 +127,7 @@ class GatewayClient(
     /** Send a chat message and receive streaming response. */
     suspend fun sendMessage(content: String): AppResult<String> = withContext(Dispatchers.Default) {
         if (_connectionState.value != GatewayConnectionState.CONNECTED) {
-            return AppResult.Failure(AppError.Unexpected("Not connected to Gateway"))
+            return@withContext AppResult.Failure(AppError.Unexpected("Not connected to Gateway"))
         }
 
         val msg = GatewayMessage(
@@ -139,15 +140,15 @@ class GatewayClient(
 
         // Add user message immediately
         val userMsg = ChatMessage(
-            id = msg.id,
+            id = msg.id ?: java.util.UUID.randomUUID().toString(),
             role = ChatRole.USER,
             content = content,
         )
-        _messages.update { it + userMsg }
+        _messages.update { (it + userMsg).toMutableList() }
 
         // Add placeholder for assistant response
         val assistantId = java.util.UUID.randomUUID().toString()
-        _messages.update { it + ChatMessage(id = assistantId, role = ChatRole.ASSISTANT, content = "") }
+        _messages.update { (it + ChatMessage(id = assistantId, role = ChatRole.ASSISTANT, content = "")).toMutableList() }
 
         AppResult.Success(assistantId)
     }
@@ -163,12 +164,12 @@ class GatewayClient(
     suspend fun loadHistory(): AppResult<List<ChatMessage>> = withContext(Dispatchers.Default) {
         val url = "http://127.0.0.1:$localGatewayPort/api/v1/history"
         val request = Request.Builder().url(url).get().build()
-        return try {
+        try {
             httpClient.newCall(request).execute().use { response ->
                 if (response.isSuccessful) {
                     val json = response.body?.string() ?: "[]"
                     val type = object : TypeToken<List<GatewayHistoryMessage>>() {}.type
-                    val history = gson.fromJson(json, type)
+                    val history: List<GatewayHistoryMessage>? = gson.fromJson(json, type)
                     val messages = history?.map { hm ->
                         ChatMessage(id = hm.id, role = ChatRole.valueOf(hm.role.uppercase()), content = hm.content)
                     } ?: emptyList()
@@ -187,7 +188,7 @@ class GatewayClient(
     suspend fun getStatus(): AppResult<GatewayStatus> = withContext(Dispatchers.Default) {
         val url = "http://127.0.0.1:$localGatewayPort/api/v1/status"
         val request = Request.Builder().url(url).get().build()
-        return try {
+        try {
             httpClient.newCall(request).execute().use { response ->
                 if (response.isSuccessful) {
                     val json = response.body?.string() ?: "{}"

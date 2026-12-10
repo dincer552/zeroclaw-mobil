@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -99,13 +100,13 @@ fun ChatScreen(
             label = { Text("Message") },
             placeholder = { Text("Type a message...") },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-            enabled = state.connectionState == GatewayConnectionState.CONNECTED && !state.isSending,
-            onImeActionPerformed = { action, _ ->
-                if (action == ImeAction.Send && draft.isNotBlank()) {
+            keyboardActions = KeyboardActions(onSend = {
+                if (draft.isNotBlank()) {
                     viewModel.sendMessage(draft)
                     draft = ""
                 }
-            },
+            }),
+            enabled = state.connectionState == GatewayConnectionState.CONNECTED && !state.isSending,
         )
 
         Row(

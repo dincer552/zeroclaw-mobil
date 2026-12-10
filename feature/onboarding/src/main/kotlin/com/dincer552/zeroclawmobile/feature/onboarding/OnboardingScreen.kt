@@ -1,7 +1,7 @@
 package com.dincer552.zeroclawmobile.feature.onboarding
 
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.activity.result.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -61,15 +61,16 @@ fun OnboardingScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
-        when (state.connectionState) {
-            is OnboardingViewModel.ConnectionViewState.Connecting -> {
+        val connState = state.connectionState
+        when (connState) {
+            is ConnectionViewState.Connecting -> {
                 Text(
                     "Connecting to ${state.host}:${state.port}...",
                     style = MaterialTheme.typography.bodyMedium,
                 )
             }
-            is OnboardingViewModel.ConnectionViewState.AwaitingHostKeyConfirmation -> {
-                val hostKey = state.connectionState.hostKey
+            is ConnectionViewState.AwaitingHostKeyConfirmation -> {
+                val hostKey = connState.hostKey
                 Text(
                     "Host key verification required",
                     style = MaterialTheme.typography.titleMedium,
@@ -98,9 +99,9 @@ fun OnboardingScreen(
                     }
                 }
             }
-            is OnboardingViewModel.ConnectionViewState.Connected -> {
+            is ConnectionViewState.Connected -> {
                 Text(
-                    "Connected to ${state.connectionState.profile.name}",
+                    "Connected to ${connState.profile.name}",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -111,9 +112,9 @@ fun OnboardingScreen(
                     Text("Continue to setup")
                 }
             }
-            is OnboardingViewModel.ConnectionViewState.Failed -> {
+            is ConnectionViewState.Failed -> {
                 Text(
-                    state.connectionState.message,
+                    connState.message,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.error,
                 )
@@ -124,7 +125,7 @@ fun OnboardingScreen(
                     Text("Try again")
                 }
             }
-            OnboardingViewModel.ConnectionViewState.Idle -> { /* show form below */ }
+            ConnectionViewState.Idle -> { /* show form below */ }
         }
 
         OutlinedTextField(
@@ -237,7 +238,7 @@ fun OnboardingScreen(
                 }
             },
             modifier = Modifier.fillMaxWidth(),
-            enabled = state.errors.isValid && state.connectionState is OnboardingViewModel.ConnectionViewState.Idle,
+            enabled = state.errors.isValid && state.connectionState is ConnectionViewState.Idle,
         ) {
             Text("Connect")
         }

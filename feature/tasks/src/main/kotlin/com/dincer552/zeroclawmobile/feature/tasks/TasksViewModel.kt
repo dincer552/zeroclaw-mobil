@@ -6,6 +6,7 @@ import com.dincer552.zeroclawmobile.core.model.AgentSession
 import com.dincer552.zeroclawmobile.core.model.AgentTask
 import com.dincer552.zeroclawmobile.core.model.TaskStatus
 import com.dincer552.zeroclawmobile.core.ssh.SshAppContainer
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -26,12 +27,12 @@ class TasksViewModel : ViewModel() {
     }
 
     fun loadData() {
-        gatewayClient?.loadHistory() // This would load sessions/tasks from Gateway
+        viewModelScope.launch { gatewayClient?.loadHistory() } // This would load sessions/tasks from Gateway
         // For now, we'll use mock data structure
         // Real implementation would parse Gateway history into sessions/tasks
     }
 
     fun refreshTasks() {
-        gatewayClient?.loadHistory()
+        viewModelScope.launch { gatewayClient?.loadHistory() }
     }
 }

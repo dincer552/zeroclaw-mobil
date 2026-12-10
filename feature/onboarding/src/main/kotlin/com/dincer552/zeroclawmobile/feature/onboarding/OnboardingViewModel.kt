@@ -9,6 +9,7 @@ import com.dincer552.zeroclawmobile.core.common.SshConnectionInputValidator
 import com.dincer552.zeroclawmobile.core.model.ServerProfile
 import com.dincer552.zeroclawmobile.core.model.SshAuthenticationType
 import com.dincer552.zeroclawmobile.core.security.SecretId
+import com.dincer552.zeroclawmobile.core.security.SecretStore
 import com.dincer552.zeroclawmobile.core.ssh.SshClient
 import com.dincer552.zeroclawmobile.core.ssh.SshConnectionInfo
 import com.dincer552.zeroclawmobile.core.ssh.SshCredentials
@@ -112,7 +113,7 @@ class OnboardingViewModel : ViewModel() {
 
         _uiState.update { it.copy(connectionState = ConnectionViewState.Connecting) }
 
-        val result = sshClient.connect(info) { hostKey ->
+        val result = sshClient.connect(info, onUntrustedHostKey = { hostKey ->
             val decision = CompletableDeferred<Boolean>()
             hostKeyDecision = decision
             _uiState.update {
@@ -122,7 +123,7 @@ class OnboardingViewModel : ViewModel() {
                 )
             }
             decision.await()
-        }
+        })
 
         return when (result) {
             is AppResult.Success -> {
@@ -136,7 +137,7 @@ class OnboardingViewModel : ViewModel() {
                     authenticationType = state.authenticationType,
                     passwordSecretId = if (state.authenticationType == SshAuthenticationType.PASSWORD) {
                         val secretId = SecretId("password_$profileId")
-                        val storeResult = secretStore.put(secretId, password.toByteArray(Charsets.UTF_8))
+                        val storeResult = secretStore.put(secretId, password.orEmpty().toByteArray(Charsets.UTF_8))
                         if (storeResult is AppResult.Failure) {
                             return AppResult.Failure(AppError.StorageUnavailable)
                         }
@@ -167,7 +168,9 @@ class OnboardingViewModel : ViewModel() {
             is AppResult.Failure -> {
                 val msg = when (result.error) {
                     is AppError.Unexpected -> {
-                        val e = result.error as? com.dincer552.zeroclawmobile.core.ssh.SshException
+                        val unexpected = result.error as AppError.Unexpected
+                        val e = unexpected.cause
+                            as? com.dincer552.zeroclawmobile.core.ssh.SshException
                         when (e) {
                             is com.dincer552.zeroclawmobile.core.ssh.SshException.HostKeyMismatch ->
                                 "Host key mismatch: possible MITM attack"
@@ -175,13 +178,17 @@ class OnboardingViewModel : ViewModel() {
                                 "Host key not trusted"
                             is com.dincer552.zeroclawmobile.core.ssh.SshException.AuthenticationFailed ->
                                 "Authentication failed: check username/password or key"
-                            else -> e.message ?: "Connection failed"
+                            else -> e?.message ?: unexpected.message
                         }
                     }
                     else -> result.error.toString()
                 }
                 _uiState.update { it.copy(connectionState = ConnectionViewState.Failed(msg)) }
                 AppResult.Failure(result.error)
+            }
+            is AppResult.Loading -> {
+                _uiState.update { it.copy(connectionState = ConnectionViewState.Connecting) }
+                AppResult.Failure(AppError.Unexpected("Connection already in progress"))
             }
         }
     }

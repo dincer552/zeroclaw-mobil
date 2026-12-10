@@ -2,6 +2,7 @@ package com.dincer552.zeroclawmobile.feature.server
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -21,6 +22,7 @@ import com.dincer552.zeroclawmobile.core.model.ServerProfile
 
 @Composable
 fun ServerScreen(
+    modifier: Modifier = Modifier,
     onAddServer: () -> Unit,
     onEditServer: () -> Unit,
     onConnect: () -> Unit,
@@ -40,7 +42,7 @@ fun ServerScreen(
     }
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp),
+        modifier = modifier.fillMaxSize().padding(horizontal = 20.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("Server", style = MaterialTheme.typography.titleLarge)

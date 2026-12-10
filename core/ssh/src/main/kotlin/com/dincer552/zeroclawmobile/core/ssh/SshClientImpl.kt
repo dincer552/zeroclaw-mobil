@@ -4,15 +4,24 @@ import com.dincer552.zeroclawmobile.core.common.AppResult
 import com.dincer552.zeroclawmobile.core.common.AppError
 import com.dincer552.zeroclawmobile.core.security.SecretStore
 import com.dincer552.zeroclawmobile.core.security.SecretId
+import com.dincer552.zeroclawmobile.core.ssh.SshClient.ConnectionState
 import net.schmizz.sshj.SSHClient
 import net.schmizz.sshj.common.SSHException
+import net.schmizz.sshj.connection.channel.direct.Parameters
+import net.schmizz.sshj.sftp.SFTPClient
+import net.schmizz.sshj.transport.verification.HostKeyVerifier
 import net.schmizz.sshj.transport.verification.PromiscuousVerifier
-import net.schmizz.sshj.userauth.keyprovider.ResourceKeyProvider
-import java.io.ByteArrayInputStream
+import net.schmizz.sshj.userauth.keyprovider.OpenSSHKeyFile
+import net.schmizz.sshj.userauth.password.PasswordUtils
 import java.io.File
+import java.io.StringReader
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.security.PublicKey
 import java.security.Security
+import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -28,6 +37,7 @@ import org.bouncycastle.openssl.PEMParser
 import org.bouncycastle.openssl.jcajce.JcaPEMKeyConverter
 import org.bouncycastle.pkcs.PKCS8EncryptedPrivateKeyInfo
 import org.bouncycastle.pkcs.PKCSException
+import org.bouncycastle.pkcs.jcajce.JcePKCSPBEInputDecryptorProviderBuilder
 import org.bouncycastle.util.io.pem.PemObject
 import org.bouncycastle.openssl.PEMKeyPair
 
@@ -36,8 +46,8 @@ class SshClientImpl(
 ) : SshClient {
 
     private val sshClient = SSHClient()
-    private var sftpClient: net.schmizz.sshj.SFTPClient? = null
-    private val _connectionState = MutableStateFlow(ConnectionState.Disconnected)
+    private var sftpClient: SFTPClient? = null
+    private val _connectionState = MutableStateFlow<ConnectionState>(ConnectionState.Disconnected)
     override val connectionState: StateFlow<ConnectionState> = _connectionState.asStateFlow()
 
     override val isConnected: Boolean
@@ -57,28 +67,53 @@ class SshClientImpl(
     /** Scope for background jobs. */
     private val backgroundScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
+    /** Host key presented by the server during the current handshake, captured for manual pinning. */
+    private var observedServerHostKey: PublicKey? = null
+
+    /**
+     * Accepts host keys during the handshake (like [PromiscuousVerifier]) but
+     * records the presented key so [connect] can apply the manual
+     * trust-on-first-use / pinning flow afterwards.
+     */
+    private val capturingHostKeyVerifier = object : HostKeyVerifier {
+        private val promiscuous = PromiscuousVerifier()
+
+        override fun verify(hostname: String, port: Int, hostKey: PublicKey): Boolean {
+            observedServerHostKey = hostKey
+            return promiscuous.verify(hostname, port, hostKey)
+        }
+
+        override fun findExistingAlgorithms(hostname: String, port: Int): MutableList<String> =
+            promiscuous.findExistingAlgorithms(hostname, port)
+    }
+
     init {
         Security.addProvider(BouncyCastleProvider())
-        // Configure SSHJ to not verify host keys automatically (we do it manually)
-        sshClient.setHostKeyVerifier(PromiscuousVerifier())
+        // Capture the server host key during handshake; trust is decided manually in connect().
+        sshClient.addHostKeyVerifier(capturingHostKeyVerifier)
     }
 
     override suspend fun connect(
         info: SshConnectionInfo,
         onUntrustedHostKey: suspend (hostKey: SshHostKey) -> Boolean,
-        keepAliveConfig: KeepAliveConfig = KeepAliveConfig(),
+        keepAliveConfig: KeepAliveConfig,
     ): AppResult<Unit> = withContext(Dispatchers.Default) {
         _connectionState.value = ConnectionState.Connecting
         _keepAliveConfig = keepAliveConfig
         lastConnectionInfo = info
 
         try {
-            // Set connection timeout
-            sshClient.connect(info.host, info.port, 10_000)
+            // Set connection timeout, then connect (SSHJ 0.37 has no connect(host, port, timeout) overload)
+            sshClient.connectTimeout = 10_000
+            observedServerHostKey = null
+            sshClient.connect(info.host, info.port)
 
-            val serverHostKey = sshClient.serverHostKey
-            val keyAlgorithm = serverHostKey.getAlgorithm()
-            val keyData = serverHostKey.getEncoded()
+            val serverHostKey = observedServerHostKey
+                ?: return@withContext AppResult.Failure(
+                    AppError.Unexpected("Server did not present a host key"),
+                )
+            val keyAlgorithm = serverHostKey.algorithm
+            val keyData = serverHostKey.encoded
             val fingerprint = sha256Hex(keyData)
 
             val observedHostKey = SshHostKey(
@@ -99,7 +134,7 @@ class SshClientImpl(
                 val mismatch = SshException.HostKeyMismatch(savedFingerprint, fingerprint)
                 _connectionState.value = ConnectionState.Failed(mismatch)
                 sshClient.disconnect()
-                return@withContext AppResult.Failure(AppError.Unexpected(mismatch))
+                return@withContext AppResult.Failure(AppError.Unexpected(mismatch.message ?: "Host key changed", mismatch))
             }
 
             val isTrusted = savedFingerprint == fingerprint
@@ -134,9 +169,9 @@ class SshClientImpl(
             }
 
             if (authResult is AppResult.Failure) {
-                _connectionState.value = ConnectionState.Failed(
-                    (authResult.error as? SshException) ?: SshException.Unexpected("Authentication failed"),
-                )
+                val sshError = ((authResult.error as? AppError.Unexpected)?.cause as? SshException)
+                    ?: SshException.Unexpected("Authentication failed")
+                _connectionState.value = ConnectionState.Failed(sshError)
                 sshClient.disconnect()
                 return@withContext authResult
             }
@@ -176,23 +211,24 @@ class SshClientImpl(
 
     override suspend fun executeCommand(
         command: String,
-        timeoutMillis: Long = 30_000,
+        timeoutMillis: Long,
     ): AppResult<SshCommandResult> = withContext(Dispatchers.Default) {
         if (!sshClient.isConnected) {
-            return@withContext AppResult.Failure(AppError.Unexpected(SshException.NotConnected().message))
+            return@withContext AppResult.Failure(
+                AppError.Unexpected(SshException.NotConnected().message ?: "SSH client is not connected"),
+            )
         }
 
         suspendCancellableCoroutine<AppResult<SshCommandResult>> { cont ->
             val session = sshClient.startSession()
             try {
-                session.allocatePTY()
-                session.exec(command)
+                val execCommand = session.exec(command)
 
-                session.join(timeoutMillis.toInt())
+                execCommand.join(timeoutMillis, TimeUnit.MILLISECONDS)
 
-                val exitCode = session.getExitStatus()
-                val stdout = readFully(session.getStandardOutputStream())
-                val stderr = readFully(session.getStandardErrorStream())
+                val exitCode = execCommand.exitStatus
+                val stdout = readFully(execCommand.inputStream)
+                val stderr = readFully(execCommand.errorStream)
 
                 val result = if (exitCode == null || exitCode == 0) {
                     AppResult.Success(
@@ -203,14 +239,8 @@ class SshClientImpl(
                         ),
                     )
                 } else {
-                    AppResult.Failure(
-                        AppError.Unexpected(
-                            SshException.CommandExecutionFailed(
-                                exitCode,
-                                stderr,
-                            ),
-                        ),
-                    )
+                    val failure = SshException.CommandExecutionFailed(exitCode, stderr)
+                    AppResult.Failure(AppError.Unexpected(failure.message ?: "Command failed", failure))
                 }
                 cont.resume(result)
             } catch (e: Exception) {
@@ -226,13 +256,15 @@ class SshClientImpl(
         remotePath: String,
     ): AppResult<SftpUploadResult> = withContext(Dispatchers.Default) {
         if (!sshClient.isConnected) {
-            return@withContext AppResult.Failure(AppError.Unexpected(SshException.NotConnected().message))
+            return@withContext AppResult.Failure(
+                AppError.Unexpected(SshException.NotConnected().message ?: "SSH client is not connected"),
+            )
         }
 
         try {
             val sftp = getSftpClient()
-            sftp.upload(localPath, remotePath)
-            try { sftp.chmod(0o600.toInt(), remotePath) } catch (_: Exception) {}
+            sftp.fileTransfer.upload(localPath, remotePath)
+            try { sftp.chmod(remotePath, 384) } catch (_: Exception) {} // 384 == 0600
 
             val file = File(localPath)
             val bytesTransferred = if (file.exists()) file.length() else 0L
@@ -250,12 +282,14 @@ class SshClientImpl(
         localPath: String,
     ): AppResult<Unit> = withContext(Dispatchers.Default) {
         if (!sshClient.isConnected) {
-            return@withContext AppResult.Failure(AppError.Unexpected(SshException.NotConnected().message))
+            return@withContext AppResult.Failure(
+                AppError.Unexpected(SshException.NotConnected().message ?: "SSH client is not connected"),
+            )
         }
 
         try {
             val sftp = getSftpClient()
-            sftp.download(remotePath, localPath)
+            sftp.fileTransfer.download(remotePath, localPath)
             AppResult.Success(Unit)
         } catch (e: Exception) {
             AppResult.Failure(AppError.Unexpected("SFTP download failed: ${e.message}", e))
@@ -265,17 +299,21 @@ class SshClientImpl(
     override suspend fun createPortForward(
         remoteHost: String,
         remotePort: Int,
-        bindAddress: String = "127.0.0.1",
+        bindAddress: String,
     ): AppResult<PortForward> = withContext(Dispatchers.Default) {
         if (!sshClient.isConnected) {
-            return@withContext AppResult.Failure(AppError.Unexpected(SshException.NotConnected().message))
+            return@withContext AppResult.Failure(
+                AppError.Unexpected(SshException.NotConnected().message ?: "SSH client is not connected"),
+            )
         }
 
+        var serverSocket: ServerSocket? = null
         try {
-            val localForward = sshClient.newPortForwarding(bindAddress, 0)
-            localForward.start()
-
-            val localPort = localForward.getLocalPort()
+            serverSocket = ServerSocket(0, 50, InetAddress.getByName(bindAddress))
+            val localPort = serverSocket.localPort
+            val parameters = Parameters(remoteHost, remotePort, bindAddress, localPort)
+            val localForward = sshClient.newLocalPortForwarder(parameters, serverSocket)
+            localForward.listen()
 
             AppResult.Success(object : PortForward {
                 override val localPort: Int = localPort
@@ -284,6 +322,7 @@ class SshClientImpl(
                 }
             })
         } catch (e: Exception) {
+            try { serverSocket?.close() } catch (_: Exception) {}
             AppResult.Failure(AppError.Unexpected("Port forward failed: ${e.message}", e))
         }
     }
@@ -293,37 +332,36 @@ class SshClientImpl(
             sshClient.authPassword(username, password)
             return AppResult.Success(Unit)
         } catch (e: Exception) {
-            return AppResult.Failure(AppError.Unexpected(
-                SshException.AuthenticationFailed("Password authentication failed", e),
-            ))
+            val failure = SshException.AuthenticationFailed("Password authentication failed", e)
+            return AppResult.Failure(AppError.Unexpected(failure.message ?: "Password authentication failed", failure))
         }
     }
 
     private fun authenticatePrivateKey(username: String, credentials: SshCredentials.PrivateKey): AppResult<Unit> {
         try {
-            val keyProvider = ResourceKeyProvider(
-                ByteArrayInputStream(credentials.keyData),
-                credentials.passphrase ?: "",
+            val keyProvider = OpenSSHKeyFile()
+            keyProvider.init(
+                StringReader(String(credentials.keyData, Charsets.UTF_8)),
+                PasswordUtils.createOneOff(credentials.passphrase?.toCharArray() ?: CharArray(0)),
             )
             sshClient.authPublickey(username, keyProvider)
             return AppResult.Success(Unit)
         } catch (e: Exception) {
-            return AppResult.Failure(AppError.Unexpected(
-                SshException.AuthenticationFailed("Private key authentication failed", e),
-            ))
+            val failure = SshException.AuthenticationFailed("Private key authentication failed", e)
+            return AppResult.Failure(AppError.Unexpected(failure.message ?: "Private key authentication failed", failure))
         }
     }
 
-    private fun getSftpClient(): net.schmizz.sshj.SFTPClient {
+    private fun getSftpClient(): SFTPClient {
         return sftpClient ?: run {
-            val client = sshClient.newSftpClient()
+            val client = SFTPClient(sshClient)
             sftpClient = client
             client
         }
     }
 
-    private companion object {
-        fun sha256Hex(data: ByteArray): String {
+    companion object {
+        internal fun sha256Hex(data: ByteArray): String {
             val digest = java.security.MessageDigest.getInstance("SHA-256")
             val hash = digest.digest(data)
             return hash.joinToString("") { "%02x".format(it) }
@@ -341,7 +379,8 @@ class SshClientImpl(
     }
 
     override suspend fun reconnect(): AppResult<Unit> = withContext(Dispatchers.Default) {
-        val info = lastConnectionInfo ?: return AppResult.Failure(AppError.Unexpected("No previous connection to reconnect"))
+        val info = lastConnectionInfo
+            ?: return@withContext AppResult.Failure(AppError.Unexpected("No previous connection to reconnect"))
         val config = _keepAliveConfig
 
         stopReconnect()
@@ -362,7 +401,7 @@ class SshClientImpl(
                 }
 
                 if (attempt < config.maxRetries) {
-                    delay(2000 * attempt) // Exponential backoff
+                    delay(2000L * attempt) // Linear backoff
                 }
             }
 
@@ -374,7 +413,7 @@ class SshClientImpl(
         }
 
         reconnectJob?.join()
-        return if (sshClient.isConnected) AppResult.Success(Unit) else AppResult.Failure(AppError.Unexpected("Reconnection failed"))
+        if (sshClient.isConnected) AppResult.Success(Unit) else AppResult.Failure(AppError.Unexpected("Reconnection failed"))
     }
 
     private fun startKeepAlive() {
@@ -388,7 +427,7 @@ class SshClientImpl(
 
                 try {
                     // Send a keep-alive packet (SSH_MSG_GLOBAL_REQUEST with keepalive@openssh.com)
-                    sshClient.getTransport().sendGlobalRequest("keepalive@openssh.com", false, ByteArray(0))
+                    sshClient.connection.sendGlobalRequest("keepalive@openssh.com", false, ByteArray(0))
                 } catch (e: Exception) {
                     // Connection lost, trigger reconnection
                     _connectionState.value = ConnectionState.Failed(
@@ -424,39 +463,40 @@ object PrivateKeyParser {
      */
     @Throws(PKCSException::class, java.io.IOException::class)
     fun parse(keyData: ByteArray, passphrase: String? = null): ByteArray {
-        val pemParser = PEMParser(java.io.StringReader(String(keyData, Charsets.UTF_8)))
+        val pemParser = PEMParser(StringReader(String(keyData, Charsets.UTF_8)))
         val pemObject = pemParser.readObject()
         pemParser.close()
 
-        return when (pemObject) {
+        when (pemObject) {
             is PemObject -> {
                 // Unencrypted PEM private key (PKCS#1 or PKCS#8)
-                if (pemObject.type == "PRIVATE KEY" || pemObject.type == "RSA PRIVATE KEY" ||
-                    pemObject.type == "EC PRIVATE KEY" || pemObject.type == "DSA PRIVATE KEY" ||
-                    pemObject.type == "OPENSSH PRIVATE KEY") {
-                    pemObject.content
-                } else {
+                if (pemObject.type != "PRIVATE KEY" && pemObject.type != "RSA PRIVATE KEY" &&
+                    pemObject.type != "EC PRIVATE KEY" && pemObject.type != "DSA PRIVATE KEY" &&
+                    pemObject.type != "OPENSSH PRIVATE KEY") {
                     throw IllegalArgumentException("Unsupported PEM type: ${pemObject.type}")
                 }
             }
             is PKCS8EncryptedPrivateKeyInfo -> {
-                // Encrypted PKCS#8 private key — validate passphrase, keep original bytes for SSHJ
-                if (passphrase == null || passphrase.isBlank()) {
+                // Encrypted PKCS#8 private key — validate passphrase by decrypting, keep original bytes for SSHJ
+                if (passphrase.isNullOrBlank()) {
                     throw IllegalArgumentException("Passphrase required for encrypted private key")
                 }
-                val provider = JcaPEMKeyConverter().setProvider("BC")
-                val keyPair = provider.getKeyPair(pemObject, passphrase.toCharArray())
-                require(keyPair.private.encoded != null) { "Failed to decode private key" }
+                val decryptorProvider = JcePKCSPBEInputDecryptorProviderBuilder()
+                    .setProvider("BC")
+                    .build(passphrase.toCharArray())
+                val privateKeyInfo = pemObject.decryptPrivateKeyInfo(decryptorProvider)
+                require(JcaPEMKeyConverter().setProvider("BC").getPrivateKey(privateKeyInfo) != null) {
+                    "Failed to decode private key"
+                }
             }
             is PEMKeyPair -> {
                 // PEM key pair (unencrypted) — validate, keep original bytes for SSHJ
-                val provider = JcaPEMKeyConverter().setProvider("BC")
-                val keyPair = provider.getKeyPair(pemObject)
+                val keyPair = JcaPEMKeyConverter().setProvider("BC").getKeyPair(pemObject)
                 require(keyPair.private.encoded != null) { "Failed to decode private key" }
             }
             else -> throw IllegalArgumentException("Unsupported key format: ${pemObject?.javaClass?.simpleName}")
         }
-        // Return the original key bytes; SSHJ's ResourceKeyProvider parses PEM/PKCS#8 itself.
+        // Return the original key bytes; SSHJ parses PEM/PKCS#8 itself during authentication.
         return keyData
     }
 }

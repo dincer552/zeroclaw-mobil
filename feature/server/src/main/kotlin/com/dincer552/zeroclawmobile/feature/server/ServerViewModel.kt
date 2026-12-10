@@ -6,6 +6,7 @@ import com.dincer552.zeroclawmobile.core.model.ServerProfile
 import com.dincer552.zeroclawmobile.core.ssh.SshAppContainer
 import com.dincer552.zeroclawmobile.core.ssh.SshClient
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -59,7 +60,7 @@ class ServerViewModel : ViewModel() {
                 _uiState.update { it.copy(cpuUsage = "${cpuResult.value.stdout.trim()}%") }
             }
 
-            val ramResult = sshClient.executeCommand("free | awk '/^Mem:/{printf "%.1f%%", \$3/\$2*100}'")
+            val ramResult = sshClient.executeCommand("free | awk '/^Mem:/{printf \"%.1f%%\", \$3/\$2*100}'")
             if (ramResult is com.dincer552.zeroclawmobile.core.common.AppResult.Success) {
                 _uiState.update { it.copy(ramUsage = ramResult.value.stdout.trim()) }
             }

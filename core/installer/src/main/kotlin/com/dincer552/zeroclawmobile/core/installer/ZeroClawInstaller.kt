@@ -122,7 +122,7 @@ class ZeroClawInstaller(
     private suspend fun runPreflightChecks(): AppResult<PreflightReport> = withContext(Dispatchers.Default) {
         val checks = mutableListOf<PreflightCheck>()
 
-        val osResult = sshClient.executeCommand("cat /etc/os-release | grep ^ID= | cut -d= -f2 | tr -d '"'")
+        val osResult = sshClient.executeCommand("cat /etc/os-release | grep ^ID= | cut -d= -f2 | tr -d '\"'")
         if (osResult is AppResult.Success) {
             val os = osResult.value.stdout.trim()
             if (os in listOf("ubuntu", "debian", "fedora", "centos", "rhel", "almalinux", "rocky")) {
@@ -208,29 +208,29 @@ class ZeroClawInstaller(
         if (result is AppResult.Success) {
             val output = result.value.stdout.trim()
             if (output != "not found" && output.isNotBlank()) {
-                return output
+                return@withContext output
             }
         }
-        return null
+        return@withContext null
     }
 
     private suspend fun fetchLatestRelease(): AppResult<Triple<String, String, String>> = withContext(Dispatchers.Default) {
         try {
             val result = sshClient.executeCommand(
                 "curl -sL https://api.github.com/repos/$githubRepo/releases/latest | " +
-                "grep -E '"tag_name"|browser_download_url.*linux.*(x86_64|aarch64|arm64)\"' | head -2"
+                "grep -E '\"tag_name\"|browser_download_url.*linux.*(x86_64|aarch64|arm64)\"' | head -2"
             )
 
-            if (result is AppResult.Failure) return AppResult.Failure(result.error)
+            if (result is AppResult.Failure) return@withContext AppResult.Failure(result.error)
 
-            val output = result.value.stdout.trim()
-            if (output.isBlank()) return AppResult.Failure(AppError.Unexpected("No release found"))
+            val output = (result as AppResult.Success).value.stdout.trim()
+            if (output.isBlank()) return@withContext AppResult.Failure(AppError.Unexpected("No release found"))
 
             val lines = output.lines()
-            val version = lines.firstOrNull { it.contains("tag_name") }?.let { it.split(""")[3].removePrefix("v") }
-                ?: return AppResult.Failure(AppError.Unexpected("Cannot parse version"))
-            val downloadUrl = lines.firstOrNull { it.contains("browser_download_url") }?.let { it.split(""")[3] }
-                ?: return AppResult.Failure(AppError.Unexpected("Cannot parse download URL"))
+            val version = lines.firstOrNull { it.contains("tag_name") }?.let { it.split("\"")[3].removePrefix("v") }
+                ?: return@withContext AppResult.Failure(AppError.Unexpected("Cannot parse version"))
+            val downloadUrl = lines.firstOrNull { it.contains("browser_download_url") }?.let { it.split("\"")[3] }
+                ?: return@withContext AppResult.Failure(AppError.Unexpected("Cannot parse download URL"))
 
             AppResult.Success(Triple(version, downloadUrl, ""))
         } catch (e: Exception) {

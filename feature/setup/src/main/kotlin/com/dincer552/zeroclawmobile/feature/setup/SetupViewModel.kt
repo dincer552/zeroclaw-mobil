@@ -6,6 +6,7 @@ import com.dincer552.zeroclawmobile.core.model.InstallationState
 import com.dincer552.zeroclawmobile.core.model.ServerProfile
 import com.dincer552.zeroclawmobile.core.ssh.SshAppContainer
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -39,11 +40,12 @@ class SetupViewModel : ViewModel() {
         }
         _uiState.update { it.copy(installState = InstallationState.RUNNING, errorMessage = null) }
         viewModelScope.launch(Dispatchers.Default) {
-            val result = newInstaller.install()
-            if (result is com.dincer552.zeroclawmobile.core.common.AppResult.Success) {
-                _uiState.update { it.copy(installState = InstallationState.SUCCEEDED, installedVersion = "latest") }
-            } else {
-                _uiState.update { it.copy(installState = InstallationState.FAILED, errorMessage = result.error.toString()) }
+            when (val result = newInstaller.install()) {
+                is com.dincer552.zeroclawmobile.core.common.AppResult.Success ->
+                    _uiState.update { it.copy(installState = InstallationState.SUCCEEDED, installedVersion = "latest") }
+                is com.dincer552.zeroclawmobile.core.common.AppResult.Failure ->
+                    _uiState.update { it.copy(installState = InstallationState.FAILED, errorMessage = result.error.toString()) }
+                is com.dincer552.zeroclawmobile.core.common.AppResult.Loading -> Unit
             }
         }
     }

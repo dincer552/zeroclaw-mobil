@@ -11,7 +11,7 @@ class SshHostKeyTest {
             host = "192.168.1.10",
             port = 22,
             algorithm = "ssh-ed25519",
-            keyData = byteArrayOf(0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC),
+            keyData = byteArrayOf(0x12.toByte(), 0x34.toByte(), 0x56.toByte(), 0x78.toByte(), 0x9A.toByte(), 0xBC.toByte()),
             fingerprintSha256 = "a1b2c3d4e5f60718293a4b5c6d7e8f901234567890abcdef1234567890abcdef",
         )
         assertEquals(

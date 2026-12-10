@@ -7,6 +7,8 @@ import com.dincer552.zeroclawmobile.core.model.GatewayConnectionState
 import com.dincer552.zeroclawmobile.core.model.ServerProfile
 import com.dincer552.zeroclawmobile.core.ssh.SshAppContainer
 import androidx.lifecycle.viewModelScope
+import com.dincer552.zeroclawmobile.core.common.AppResult
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -44,8 +46,10 @@ class ChatViewModel : ViewModel() {
     }
 
     fun connectWithPairingToken(token: String) {
-        gatewayClient?.pair(token)?.let { result ->
-            if (result is com.dincer552.zeroclawmobile.core.common.AppResult.Failure) {
+        viewModelScope.launch {
+            val client = gatewayClient ?: return@launch
+            val result = client.pair(token)
+            if (result is AppResult.Failure) {
                 _uiState.update { it.copy(error = result.error.toString()) }
             }
         }
@@ -53,24 +57,32 @@ class ChatViewModel : ViewModel() {
 
     fun sendMessage(content: String) {
         _uiState.update { it.copy(isSending = true, error = null) }
-        gatewayClient?.sendMessage(content)?.let { result ->
-            if (result is com.dincer552.zeroclawmobile.core.common.AppResult.Success) {
-                _uiState.update { it.copy(isSending = false, currentTaskId = result.value) }
-            } else {
-                _uiState.update { it.copy(isSending = false, error = result.error.toString()) }
+        val client = gatewayClient
+        if (client == null) {
+            _uiState.update { it.copy(isSending = false, error = "Not connected to Gateway") }
+            return
+        }
+        viewModelScope.launch {
+            when (val result = client.sendMessage(content)) {
+                is AppResult.Success ->
+                    _uiState.update { it.copy(isSending = false, currentTaskId = result.value) }
+                is AppResult.Failure ->
+                    _uiState.update { it.copy(isSending = false, error = result.error.toString()) }
+                is AppResult.Loading ->
+                    _uiState.update { it.copy(isSending = false) }
             }
         }
     }
 
     fun stopCurrentTask() {
         _uiState.value.currentTaskId?.let { taskId ->
-            gatewayClient?.stopTask(taskId)
+            viewModelScope.launch { gatewayClient?.stopTask(taskId) }
             _uiState.update { it.copy(currentTaskId = null) }
         }
     }
 
     fun loadHistory() {
-        gatewayClient?.loadHistory()
+        viewModelScope.launch { gatewayClient?.loadHistory() }
     }
 
     override fun onCleared() {
