@@ -34,8 +34,8 @@ android {
         applicationId = "com.dincer552.zeroclawmobile"
         minSdk = 26
         targetSdk = 36
-        versionCode = 2
-        versionName = "0.1.2"
+        versionCode = 3
+        versionName = "0.1.3"
     }
     buildTypes {
         release {
@@ -69,6 +69,7 @@ dependencies {
     implementation(libs.androidx.navigation.compose)
     implementation(libs.androidx.lifecycle.viewmodel.compose)
 
+    implementation(project(":core:model"))
     implementation(project(":core:security"))
     implementation(project(":core:ssh"))
     implementation(project(":feature:onboarding"))

@@ -32,6 +32,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import org.bouncycastle.asn1.pkcs.PrivateKeyInfo
 import org.bouncycastle.jce.provider.BouncyCastleProvider
 import org.bouncycastle.openssl.PEMParser
 import org.bouncycastle.openssl.jcajce.JcaPEMKeyConverter
@@ -463,7 +464,32 @@ object PrivateKeyParser {
      */
     @Throws(PKCSException::class, java.io.IOException::class)
     fun parse(keyData: ByteArray, passphrase: String? = null): ByteArray {
-        val pemParser = PEMParser(StringReader(String(keyData, Charsets.UTF_8)))
+        // OpenSSH PEM must be handled before PEMParser: BC 1.79 PEMParser.readObject()
+        // throws IOException("unrecognised object: OPENSSH PRIVATE KEY") for it.
+        // SSHJ parses this format itself at auth time (including passphrase-protected
+        // keys, e.g. aes256-ctr), so here we only verify the PEM body is well-formed
+        // Base64 and return the original bytes.
+        val text = String(keyData, Charsets.UTF_8)
+        val openSshBegin = "-----BEGIN OPENSSH PRIVATE KEY-----"
+        val openSshEnd = "-----END OPENSSH PRIVATE KEY-----"
+        if (text.contains(openSshBegin)) {
+            require(text.contains(openSshEnd)) {
+                "Malformed OpenSSH private key: missing END marker"
+            }
+            val body = text.substringAfter(openSshBegin)
+                .substringBefore(openSshEnd)
+                .filter { !it.isWhitespace() }
+            require(body.isNotEmpty()) { "Malformed OpenSSH private key: empty PEM body" }
+            val decoded = try {
+                java.util.Base64.getDecoder().decode(body)
+            } catch (e: IllegalArgumentException) {
+                throw IllegalArgumentException("Malformed OpenSSH private key: invalid Base64 body", e)
+            }
+            require(decoded.isNotEmpty()) { "Malformed OpenSSH private key: empty PEM body" }
+            return keyData
+        }
+
+        val pemParser = PEMParser(StringReader(text))
         val pemObject = pemParser.readObject()
         pemParser.close()
 
@@ -493,6 +519,13 @@ object PrivateKeyParser {
                 // PEM key pair (unencrypted) — validate, keep original bytes for SSHJ
                 val keyPair = JcaPEMKeyConverter().setProvider("BC").getKeyPair(pemObject)
                 require(keyPair.private.encoded != null) { "Failed to decode private key" }
+            }
+            is PrivateKeyInfo -> {
+                // Unencrypted PKCS#8 ("BEGIN PRIVATE KEY") — BC returns PrivateKeyInfo.
+                // Validate it converts to a JCA private key, keep original bytes for SSHJ.
+                require(JcaPEMKeyConverter().setProvider("BC").getPrivateKey(pemObject) != null) {
+                    "Failed to decode private key"
+                }
             }
             else -> throw IllegalArgumentException("Unsupported key format: ${pemObject?.javaClass?.simpleName}")
         }

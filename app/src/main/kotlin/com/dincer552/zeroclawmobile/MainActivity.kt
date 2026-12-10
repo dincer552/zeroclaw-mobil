@@ -42,9 +42,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import com.dincer552.zeroclawmobile.core.model.ConnectionState
 import com.dincer552.zeroclawmobile.core.ssh.SshAppContainer
 import com.dincer552.zeroclawmobile.feature.chat.ChatScreen
 import com.dincer552.zeroclawmobile.feature.server.ServerScreen
+import com.dincer552.zeroclawmobile.feature.server.ServerViewModel
 import com.dincer552.zeroclawmobile.feature.tasks.TasksScreen
 
 private val Ink = Color(0xFF090B10)
@@ -65,6 +69,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun ZeroClawApp() {
     var tab by remember { mutableIntStateOf(0) }
+    val serverViewModel: ServerViewModel = androidx.lifecycle.viewmodel.compose.viewModel()
 
     MaterialTheme(
         colorScheme = darkColorScheme(
@@ -104,18 +109,12 @@ private fun ZeroClawApp() {
                 },
             ) { padding ->
                 when (tab) {
-                    0 -> HomeScreen(Modifier.padding(padding), onSetup = { tab = 1 })
+                    0 -> HomeScreen(Modifier.padding(padding), onSetup = { tab = 1 }, serverViewModel = serverViewModel)
                     1 -> ServerScreen(
                         modifier = Modifier.padding(padding),
-                        onAddServer = {},
-                        onEditServer = {},
-                        onConnect = {},
-                        onDisconnect = {},
-                        onStartService = {},
-                        onStopService = {},
-                        onRestartService = {},
+                        viewModel = serverViewModel,
                     )
-                    2 -> ChatScreen(onOpenHistory = {}, viewModel = androidx.lifecycle.viewmodel.compose.viewModel())
+                    2 -> ChatScreen(viewModel = androidx.lifecycle.viewmodel.compose.viewModel())
                     else -> TasksScreen(viewModel = androidx.lifecycle.viewmodel.compose.viewModel())
                 }
             }
@@ -124,7 +123,22 @@ private fun ZeroClawApp() {
 }
 
 @Composable
-private fun HomeScreen(modifier: Modifier = Modifier, onSetup: () -> Unit) {
+private fun HomeScreen(modifier: Modifier = Modifier, onSetup: () -> Unit, serverViewModel: ServerViewModel) {
+    val state by serverViewModel.uiState.collectAsState()
+    LaunchedEffect(Unit) { serverViewModel.load() }
+    val profile = state.profiles.firstOrNull { it.isDefault } ?: state.profiles.firstOrNull()
+    val runtime = profile?.let { state.runtime[it.id] }
+    val statusLabel = when (val cs = runtime?.connectionState) {
+        is ConnectionState.Connected -> "BAĞLI"
+        is ConnectionState.Connecting -> "BAĞLANIYOR"
+        is ConnectionState.AwaitingHostKeyConfirmation -> "HOST KEY ONAYI BEKLENİYOR"
+        is ConnectionState.Failed -> "HATA"
+        else -> if (profile == null) "SUNUCU YOK" else "BAĞLI DEĞİL"
+    }
+    val statusDetail = when (val cs = runtime?.connectionState) {
+        is ConnectionState.Failed -> cs.reason
+        else -> profile?.let { "${it.username}@${it.host}:${it.port}" } ?: "Henüz sunucu eklenmedi"
+    }
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -199,9 +213,11 @@ private fun HomeScreen(modifier: Modifier = Modifier, onSetup: () -> Unit) {
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text("Sunucu bağlantısı", color = White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Henüz sunucu eklenmedi", color = Muted, fontSize = 11.sp)
+                    Text(profile?.name ?: "Henüz sunucu eklenmedi", color = White, fontSize = 11.sp)
+                    Text(statusDetail, color = Muted, fontSize = 11.sp)
+                    runtime?.zeroClawVersion?.let { Text("ZeroClaw sürümü: $it", color = Muted, fontSize = 11.sp) }
                 }
-                Text("BAĞLI DEĞİL", color = Red, fontSize = 9.sp, fontWeight = FontWeight.Bold)
+                Text(statusLabel, color = if (statusLabel == "BAĞLI") Color(0xFF3DDC84) else Red, fontSize = 9.sp, fontWeight = FontWeight.Bold)
             }
         }
 
@@ -210,7 +226,7 @@ private fun HomeScreen(modifier: Modifier = Modifier, onSetup: () -> Unit) {
         FeatureRow("02", "Yapılandırma", "Provider, model ve API anahtarı ayarları")
         FeatureRow("03", "Agent", "Sohbet, görev geçmişi ve canlı aktivite")
         Text(
-            "Önizleme 0.1.2 · Bu sürümde sunucu ve agent işlemleri henüz etkin değildir.",
+            "Sürüm 0.1.3 · Sunucu, SSH ve Gateway işlemleri Sunucu sekmesinden yönetilir.",
             color = Muted,
             fontSize = 10.sp,
             lineHeight = 15.sp,

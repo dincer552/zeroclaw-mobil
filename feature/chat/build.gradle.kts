@@ -28,4 +28,5 @@ dependencies {
     implementation(project(":core:model"))
     implementation(project(":core:gateway"))
     implementation(project(":core:ssh"))
+    implementation(project(":feature:server"))
 }

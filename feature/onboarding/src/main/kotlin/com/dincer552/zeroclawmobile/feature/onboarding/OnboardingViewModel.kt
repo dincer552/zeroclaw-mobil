@@ -30,7 +30,10 @@ data class OnboardingUiState(
     val errors: SshConnectionInputErrors = SshConnectionInputErrors(),
     val connectionState: ConnectionViewState = ConnectionViewState.Idle,
     val pendingHostKey: SshHostKey? = null,
-    val privateKeyPath: String? = null,
+    /** Raw private key bytes read via SAF/ContentResolver; never a filesystem path. */
+    val privateKeyData: ByteArray? = null,
+    /** Display name only (e.g. from OpenableColumns); not usable as a file path. */
+    val privateKeyName: String? = null,
     val privateKeyError: String? = null,
     val passphrase: String = "",
 )
@@ -60,9 +63,58 @@ class OnboardingViewModel : ViewModel() {
     fun updateAuthenticationType(value: SshAuthenticationType) =
         _uiState.update { it.copy(authenticationType = value, privateKeyError = null) }
 
-    fun updatePrivateKeyPath(path: String?) = _uiState.update { it.copy(privateKeyPath = path, privateKeyError = null) }
+    /**
+     * Stores private key bytes picked via the Storage Access Framework.
+     * [displayName] is for UI only; the bytes are validated immediately but kept
+     * even when validation fails so the user can fix the passphrase and retry.
+     * Pass null bytes to clear the selection.
+     */
+    fun updatePrivateKeyData(bytes: ByteArray?, displayName: String?) {
+        _uiState.update { s ->
+            if (bytes == null) {
+                s.copy(privateKeyData = null, privateKeyName = null, privateKeyError = null)
+            } else {
+                val error = try {
+                    PrivateKeyParser.parse(bytes, s.passphrase.ifBlank { null })
+                    null
+                } catch (e: Exception) {
+                    privateKeyErrorMessage(e)
+                }
+                s.copy(privateKeyData = bytes, privateKeyName = displayName, privateKeyError = error)
+            }
+        }
+    }
 
-    fun updatePassphrase(value: String) = _uiState.update { it.copy(passphrase = value) }
+    fun updatePassphrase(value: String) = _uiState.update { s ->
+        // Re-validate an already-picked key so passphrase errors clear/appear live.
+        val data = s.privateKeyData
+        val error = if (data == null) {
+            s.privateKeyError
+        } else {
+            try {
+                PrivateKeyParser.parse(data, value.ifBlank { null })
+                null
+            } catch (e: Exception) {
+                privateKeyErrorMessage(e)
+            }
+        }
+        s.copy(passphrase = value, privateKeyError = error)
+    }
+
+    /** Maps key parsing failures to fixed Turkish messages; never leaks key material. */
+    private fun privateKeyErrorMessage(e: Exception): String {
+        val message = e.message.orEmpty()
+        return when {
+            e is java.io.IOException -> "Private key okunamadı."
+            message.contains("Passphrase required", ignoreCase = true) ->
+                "Bu anahtar parola ile korunuyor. Parolayı girin."
+            e.javaClass.simpleName == "PKCSException" ||
+                message.contains("mac", ignoreCase = true) ||
+                message.contains("decrypt", ignoreCase = true) ->
+                "Anahtar parolası hatalı."
+            else -> "Desteklenmeyen anahtar biçimi. PEM veya OpenSSH özel anahtarı seçin."
+        }
+    }
 
     fun validate(): Boolean {
         val state = _uiState.value
@@ -80,6 +132,8 @@ class OnboardingViewModel : ViewModel() {
         }
 
         val port = state.port.toIntOrNull() ?: 22
+        // Parsed key bytes captured here are reused for the profile-save branch below.
+        var privateKeyBytes: ByteArray? = null
         val credentials = when (state.authenticationType) {
             SshAuthenticationType.PASSWORD -> {
                 if (password == null || password.isBlank()) {
@@ -88,18 +142,19 @@ class OnboardingViewModel : ViewModel() {
                 SshCredentials.Password(password)
             }
             SshAuthenticationType.PRIVATE_KEY -> {
-                val keyPath = state.privateKeyPath
-                if (keyPath == null || keyPath.isBlank()) {
+                val keyData = state.privateKeyData
+                if (keyData == null) {
                     _uiState.update { it.copy(privateKeyError = "Select a private key file") }
                     return AppResult.Failure(AppError.Validation("No private key selected"))
                 }
                 try {
-                    val keyData = java.io.File(keyPath).readBytes()
                     val parsedKey = PrivateKeyParser.parse(keyData, state.passphrase.ifBlank { null })
+                    privateKeyBytes = parsedKey
                     SshCredentials.PrivateKey(parsedKey, state.passphrase.ifBlank { null })
                 } catch (e: Exception) {
-                    _uiState.update { it.copy(privateKeyError = "Invalid key or passphrase: ${e.message}") }
-                    return AppResult.Failure(AppError.Validation("Invalid private key: ${e.message}"))
+                    val msg = privateKeyErrorMessage(e)
+                    _uiState.update { it.copy(privateKeyError = msg) }
+                    return AppResult.Failure(AppError.Validation(msg))
                 }
             }
         }
@@ -145,7 +200,8 @@ class OnboardingViewModel : ViewModel() {
                     } else null,
                     privateKeySecretId = if (state.authenticationType == SshAuthenticationType.PRIVATE_KEY) {
                         val secretId = SecretId("privatekey_$profileId")
-                        val keyData = java.io.File(state.privateKeyPath!!).readBytes()
+                        // Bytes parsed above; guaranteed non-null on this path.
+                        val keyData = privateKeyBytes ?: state.privateKeyData!!
                         val storeResult = secretStore.put(secretId, keyData)
                         if (storeResult is AppResult.Failure) {
                             return AppResult.Failure(AppError.StorageUnavailable)

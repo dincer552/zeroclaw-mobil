@@ -1,5 +1,8 @@
 package com.dincer552.zeroclawmobile.feature.onboarding
 
+import android.content.Context
+import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +31,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
@@ -42,8 +46,18 @@ fun OnboardingScreen(
     val state by viewModel.uiState.collectAsState()
     var password by remember { mutableStateOf("") }
     val coroutineScope = rememberCoroutineScope()
+    val context = LocalContext.current
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        uri?.let { viewModel.updatePrivateKeyPath(it.path!!) }
+        // SAF URIs are content:// URIs, not filesystem paths: read the bytes through
+        // the ContentResolver. Never treat Uri.path as a file path.
+        if (uri != null) {
+            val bytes = try {
+                context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            } catch (e: Exception) {
+                null
+            }
+            viewModel.updatePrivateKeyData(bytes, queryDisplayName(context, uri))
+        }
     }
 
     Column(
@@ -187,7 +201,7 @@ fun OnboardingScreen(
             )
         } else {
             OutlinedTextField(
-                value = state.privateKeyPath ?: "",
+                value = state.privateKeyName ?: "",
                 onValueChange = { /* read-only, set via file picker */ },
                 modifier = Modifier.fillMaxWidth(),
                 label = { Text("Private key file") },
@@ -203,9 +217,9 @@ fun OnboardingScreen(
                 ) {
                     Text("Browse")
                 }
-                if (state.privateKeyPath != null) {
+                if (state.privateKeyName != null) {
                     OutlinedButton(
-                        onClick = { viewModel.updatePrivateKeyPath(null) },
+                        onClick = { viewModel.updatePrivateKeyData(null, null) },
                         modifier = Modifier.weight(1f),
                     ) {
                         Text("Clear")
@@ -243,4 +257,20 @@ fun OnboardingScreen(
             Text("Connect")
         }
     }
+}
+
+/** Display name for a SAF-picked document; falls back to the last URI segment. */
+private fun queryDisplayName(context: Context, uri: Uri): String? {
+    val name = try {
+        context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+            if (cursor.moveToFirst()) {
+                cursor.getString(0)
+            } else {
+                null
+            }
+        }
+    } catch (e: Exception) {
+        null
+    }
+    return name?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment
 }

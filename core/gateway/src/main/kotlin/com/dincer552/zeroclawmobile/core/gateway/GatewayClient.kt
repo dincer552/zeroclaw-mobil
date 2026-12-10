@@ -46,6 +46,7 @@ class GatewayClient(
         .build()
     private val gson = Gson()
     private var webSocket: WebSocket? = null
+    private var shouldReconnect = true
     private val scope = CoroutineScope(Dispatchers.Default)
 
     private val _connectionState = MutableStateFlow(GatewayConnectionState.DISCONNECTED)
@@ -55,6 +56,7 @@ class GatewayClient(
 
     /** Pair with the Gateway using the pairing token from ZeroClaw. */
     suspend fun pair(pairingToken: String): AppResult<Unit> = withContext(Dispatchers.Default) {
+        shouldReconnect = true
         _connectionState.value = GatewayConnectionState.CONNECTING
         val url = "http://127.0.0.1:$localGatewayPort/api/v1/pair"
         val body = gson.toJson(mapOf("token" to pairingToken))
@@ -82,6 +84,7 @@ class GatewayClient(
 
     /** Connect WebSocket for real-time chat streaming. */
     private fun connectWebSocket() {
+        if (!shouldReconnect) return
         val url = "ws://127.0.0.1:$localGatewayPort/api/v1/ws"
         val request = Request.Builder().url(url).build()
         webSocket = httpClient.newWebSocket(request, object : WebSocketListener() {
@@ -118,8 +121,10 @@ class GatewayClient(
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 _connectionState.value = GatewayConnectionState.FAILED
-                // Attempt reconnection after delay
-                scope.launch { kotlinx.coroutines.delay(5000); connectWebSocket() }
+                // Attempt reconnection after delay only if shouldReconnect is true
+                if (shouldReconnect) {
+                    scope.launch { kotlinx.coroutines.delay(5000); connectWebSocket() }
+                }
             }
         })
     }
@@ -202,8 +207,9 @@ class GatewayClient(
         }
     }
 
-    /** Disconnect from Gateway. */
+    /** Disconnect from Gateway. Cancels WebSocket and prevents reconnection. */
     fun disconnect() {
+        shouldReconnect = false
         webSocket?.cancel()
         webSocket = null
         _connectionState.value = GatewayConnectionState.DISCONNECTED

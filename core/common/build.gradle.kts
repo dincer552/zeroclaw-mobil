@@ -17,5 +17,6 @@ kotlin { jvmToolchain(21) }
 
 dependencies {
     implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.gson)
     testImplementation(libs.junit)
 }

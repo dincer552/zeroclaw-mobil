@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.dincer552.zeroclawmobile.core.designsystem.ConnectionStatus
 import com.dincer552.zeroclawmobile.core.model.ChatMessage
@@ -35,7 +36,6 @@ import com.dincer552.zeroclawmobile.core.model.GatewayConnectionState
 
 @Composable
 fun ChatScreen(
-    onOpenHistory: () -> Unit,
     viewModel: ChatViewModel = viewModel(),
 ) {
     val state by viewModel.uiState.collectAsState()
@@ -48,35 +48,55 @@ fun ChatScreen(
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        // Header
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Agent chat", style = MaterialTheme.typography.titleMedium)
-            OutlinedButton(onClick = onOpenHistory) { Text("Sessions") }
+            Text("Sohbet", style = MaterialTheme.typography.titleMedium)
+            OutlinedButton(onClick = { viewModel.loadHistory() }) { Text("Geçmiş") }
         }
 
+        // Connection status
         ConnectionStatus(
-            label = when (state.connectionState) {
-                GatewayConnectionState.UNKNOWN -> "Status unavailable"
-                GatewayConnectionState.DISCONNECTED -> "Not connected"
-                GatewayConnectionState.CONNECTING -> "Connecting"
-                GatewayConnectionState.CONNECTED -> "Connected"
-                GatewayConnectionState.FAILED -> "Connection failed"
-            },
+            label = connectionLabel(state.connectionState),
             connected = state.connectionState == GatewayConnectionState.CONNECTED,
         )
 
+        // Error message
+        state.error?.let { error ->
+            Text(
+                text = error,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            )
+        }
+
+        // Loading history indicator
+        if (state.isLoadingHistory) {
+            Text(
+                text = "Geçmiş yükleniyor...",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            )
+        }
+
+        // Message list or empty state
         if (state.messages.isEmpty()) {
             Column(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Text("Your conversations will appear here.", style = MaterialTheme.typography.titleSmall)
                 Text(
-                    "Complete server setup to connect to your ZeroClaw agent.",
+                    "Henüz mesaj yok",
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Text(
+                    "Gateway'e bağlandıktan sonra sohbet başlayacak.",
                     modifier = Modifier.padding(top = 6.dp),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -86,43 +106,66 @@ fun ChatScreen(
             LazyColumn(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
+                reverseLayout = true, // Show newest at bottom
             ) {
-                items(state.messages, key = ChatMessage::id) { message ->
+                items(state.messages.reversed(), key = ChatMessage::id) { message ->
                     MessageBubble(message)
                 }
             }
         }
 
-        OutlinedTextField(
-            value = draft,
-            onValueChange = { draft = it },
+        // Input area
+        Column(
             modifier = Modifier.fillMaxWidth(),
-            label = { Text("Message") },
-            placeholder = { Text("Type a message...") },
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-            keyboardActions = KeyboardActions(onSend = {
-                if (draft.isNotBlank()) {
-                    viewModel.sendMessage(draft)
-                    draft = ""
-                }
-            }),
-            enabled = state.connectionState == GatewayConnectionState.CONNECTED && !state.isSending,
-        )
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            OutlinedButton(
-                onClick = { viewModel.stopCurrentTask() },
-                enabled = state.connectionState == GatewayConnectionState.CONNECTED && state.currentTaskId != null,
-                modifier = Modifier.weight(1f),
-            ) { Text("Stop") }
-            Button(
-                onClick = { if (draft.isNotBlank()) { viewModel.sendMessage(draft); draft = "" } },
-                enabled = state.connectionState == GatewayConnectionState.CONNECTED && draft.isNotBlank() && !state.isSending,
-                modifier = Modifier.weight(1f),
-            ) { Text("Send") }
+            OutlinedTextField(
+                value = draft,
+                onValueChange = { draft = it },
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Mesaj") },
+                placeholder = { Text("Mesaj yazın...") },
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                keyboardActions = KeyboardActions(onSend = {
+                    if (draft.isNotBlank()) {
+                        viewModel.sendMessage(draft)
+                        draft = ""
+                    }
+                }),
+                enabled = state.connectionState == GatewayConnectionState.CONNECTED && !state.isSending,
+                singleLine = false,
+                maxLines = 5,
+                textStyle = MaterialTheme.typography.bodyMedium,
+            )
+
+            // Action buttons
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedButton(
+                    onClick = { viewModel.stopCurrentTask() },
+                    enabled = state.connectionState == GatewayConnectionState.CONNECTED && state.currentTaskId != null,
+                    modifier = Modifier.weight(1f),
+                ) { Text("Görevi Durdur") }
+
+                Button(
+                    onClick = {
+                        if (draft.isNotBlank()) {
+                            viewModel.sendMessage(draft)
+                            draft = ""
+                        }
+                    },
+                    enabled = state.connectionState == GatewayConnectionState.CONNECTED && draft.isNotBlank() && !state.isSending,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    if (state.isSending) {
+                        Text("Gönderiliyor...")
+                    } else {
+                        Text("Gönder")
+                    }
+                }
+            }
         }
     }
 }
@@ -143,9 +186,9 @@ private fun MessageBubble(message: ChatMessage) {
             Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
                 Text(
                     text = when (message.role) {
-                        ChatRole.USER -> "You"
+                        ChatRole.USER -> "Siz"
                         ChatRole.ASSISTANT -> "ZeroClaw"
-                        ChatRole.SYSTEM -> "System"
+                        ChatRole.SYSTEM -> "Sistem"
                     },
                     style = MaterialTheme.typography.labelSmall,
                 )
@@ -153,4 +196,12 @@ private fun MessageBubble(message: ChatMessage) {
             }
         }
     }
+}
+
+private fun connectionLabel(state: GatewayConnectionState): String = when (state) {
+    GatewayConnectionState.UNKNOWN -> "Durum bilinmiyor"
+    GatewayConnectionState.DISCONNECTED -> "Bağlantı yok"
+    GatewayConnectionState.CONNECTING -> "Bağlanıyor..."
+    GatewayConnectionState.CONNECTED -> "Bağlı"
+    GatewayConnectionState.FAILED -> "Bağlantı hatası"
 }
